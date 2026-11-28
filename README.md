@@ -14,7 +14,18 @@
 | 计算机视觉 / 手势识别 | 石头剪刀布双人实时对战（局域网双机） | Python · MediaPipe · OpenCV · aiohttp WebSocket · PyInstaller | [`computer-vision/rps-battle`](computer-vision/rps-battle) |
 | 语音识别 / 语音处理 | 录音转文字（离线字幕生成） | Python · faster-whisper · PyAV · VAD · ModelScope · SRT | [`speech-processing/audio-transcription`](speech-processing/audio-transcription) |
 
-`computer-vision/rps-battle` 的两个打包 exe（各约 167 MB）超出单文件上限，不入库，从 [Release `rps-battle-v1.0.0`](https://github.com/lilwhich/course-projects/releases/tag/rps-battle-v1.0.0) 下载。
+## 发布产物
+
+可执行文件体积超过 GitHub 单文件上限，不入库，全部挂在 Releases：
+
+| 项目 | 产物 | 体积 | 下载 |
+|---|---|---|---|
+| panorama-stitching | `PanoStitch.exe` | 59 MB | [v1.0.0](https://github.com/lilwhich/course-projects/releases/tag/panorama-stitching-v1.0.0) |
+| classroom-cv | `ClassroomMaster.exe`、`ClassroomEdge.exe` | 各 98 MB | [v1.0.0](https://github.com/lilwhich/course-projects/releases/tag/classroom-cv-v1.0.0) |
+| rps-battle | `RPS-Host.exe`、`RPS-Guest.exe` | 各 167 MB | [v1.0.0](https://github.com/lilwhich/course-projects/releases/tag/rps-battle-v1.0.0) |
+| audio-transcription | `AudioTranscribe.exe` | 97 MB | [v1.0.0](https://github.com/lilwhich/course-projects/releases/tag/audio-transcription-v1.0.0) |
+
+`pose-action` 依赖 ultralytics（含 torch），打成单文件超过 1 GB 且稳定性差，未提供 exe，按 README 在本地虚拟环境运行。其模型权重（`yolov8n-pose.pt`）与采集数据同样不入库，README 里给了下载地址与生成命令。
 
 ## 目录规范
 
