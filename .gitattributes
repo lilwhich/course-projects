@@ -1,0 +1,21 @@
+# 统一行尾，避免 Windows / Linux 混合协作时整文件 diff
+* text=auto eol=lf
+
+# 批处理必须 CRLF，否则 cmd 解析 .bat 时可能出错
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 可执行与二进制
+*.exe binary
+*.dll binary
+*.pyd binary
+*.png binary
+*.jpg binary
+*.zip binary
+
+# 前端与文档正常按文本处理
+*.html text
+*.css text
+*.js text
+*.md text
+*.py text
