@@ -206,6 +206,7 @@ Push 频率 10 Hz（`server.websocket` 里 `await asyncio.sleep(0.1)`）。
 | Tk 窗口被浏览器压住 | 双击后"没反应" | 全屏浏览器抢占前台。`launcher._raise_once()` 短暂置顶 1.4 秒解决 |
 | 窗口高度算少 | 从机"开始对战"按钮被切掉 | Tk 的 `geometry` 要按控件总和留余量，改布局后必须实测截图 |
 | 系统相机权限关闭 | 拿到灰底带锁的静止占位图 | `GestureCamera` 统计帧差，连续约 1.5 秒不变即 `frozen=True`，前端弹出去哪开权限的提示 |
+| 测试桩属性不全 | 单测显示"定格阶段广播 0 条"，日志一条错都没有 | `snapshot()` 会读相机的 `fps`/`error`/`current`/`frozen`，测试替身少一个就抛 `AttributeError`，被 `broadcast_state` 的 `except` 吞掉。给替身补齐全部成员；该异常现已改为 `debug` 日志留痕 |
 | 打包后首次启动慢 | 十秒黑屏 | `--onefile` 要先把 168 MB 解到临时目录，属正常，README 已注明 |
 
 ---
@@ -214,11 +215,12 @@ Push 频率 10 Hz（`server.websocket` 里 `await asyncio.sleep(0.1)`）。
 
 ```bash
 # 逻辑单测（无需摄像头）
+.venv\Scripts\python.exe tools\check_syntax.py  # 全量语法检查，不加载依赖
 .venv\Scripts\python.exe tools\test_logic.py    # 手势判定分支 + 胜负矩阵
 .venv\Scripts\python.exe tools\test_host.py     # 比分累积 + 定格前不透拳
 
-# 联机冒烟（需先起主机；两个 WebSocket 客户端模拟双方）
-.venv\Scripts\python.exe tools\smoke_test.py
+# 联机冒烟（需先起主机与从机两个进程；端口非默认时照传）
+.venv\Scripts\python.exe tools\smoke_test.py --host-port 8000 --guest-port 8001
 
 # 打包
 build.bat                                        # 产出 dist/RPS-Host.exe、dist/RPS-Guest.exe
