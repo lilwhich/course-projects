@@ -1,6 +1,5 @@
 # 石头 · 剪刀 · 布 · 双人实时对战
 
-[![CI](https://github.com/lilwhich/rps-battle/actions/workflows/ci.yml/badge.svg)](https://github.com/lilwhich/rps-battle/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 > **只想玩**：去 Releases 下载两个 exe，双击即可，无需安装 Python。

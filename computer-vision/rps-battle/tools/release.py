@@ -19,8 +19,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 
+# 本项目收录在课程合集仓库的 computer-vision/rps-battle 子目录下
 # 改了远端仓库就同步这一行，生成的下载链接才会对
-REPO_SLUG = "lilwhich/rps-battle"
+REPO_SLUG = "lilwhich/course-projects"
 
 TARGETS = [("RPS-Host.exe", "主机那台"), ("RPS-Guest.exe", "从机那台")]
 

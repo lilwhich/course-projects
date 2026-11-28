@@ -28,4 +28,4 @@
 - 无观战与回放；比分仅本次运行内累计。
 - 浏览器关闭后程序约 2 分钟自动退出。
 
-[1.0.0]: https://github.com/lilwhich/rps-battle/releases/tag/v1.0.0
+[1.0.0]: https://github.com/lilwhich/course-projects/releases/tag/rps-battle-v1.0.0
