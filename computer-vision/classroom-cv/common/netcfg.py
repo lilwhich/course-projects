@@ -10,13 +10,15 @@ import socket
 import time
 from pathlib import Path
 
+from . import paths
+
 HTTP_PORT = 8765   # 主电脑汇总服务
 UDP_PORT = 8766    # 发现广播
 CAM_PORT = 8767    # 从机摄像头服务
 MAGIC = b"CCV_DISCOVER/1"
 
 # 从机发现结果的缓存，避免每次启动都广播
-CACHE = Path(__file__).resolve().parent.parent / "data" / "discovered.json"
+CACHE = paths.DATA_DIR / "discovered.json"
 
 
 def local_ipv4s() -> list[str]:

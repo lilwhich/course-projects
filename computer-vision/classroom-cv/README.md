@@ -8,6 +8,21 @@
 
 ---
 
+## 下载现成 exe（不装 Python）
+
+从 [Releases](https://github.com/lilwhich/course-projects/releases/tag/classroom-cv-v1.0.0) 下载两个单文件程序，各约 98 MB，人脸模型已打包在内：
+
+| 文件 | 放哪台 | 作用 |
+|---|---|---|
+| `ClassroomMaster.exe` | 主机 | 汇总服务、双画面预览、统计看板、CSV 导出 |
+| `ClassroomEdge.exe` | 从机 | 打开摄像头、MJPEG 推流、检测上报 |
+
+主机直接双击 `ClassroomMaster.exe`；从机在 cmd 里执行 `ClassroomEdge.exe --role out`。从机靠 UDP 8766 自动找到主机，不用手填 IP。程序会在 exe 同目录建 `data/` 存账本与身份库，不要删。
+
+以下各节是源码运行方式。
+
+---
+
 ## 架构
 
 ```

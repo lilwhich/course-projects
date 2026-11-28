@@ -17,7 +17,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
+from . import paths
+
+MODEL_DIR = paths.MODEL_DIR
 YUNET = MODEL_DIR / "yunet.onnx"
 SFACE = MODEL_DIR / "face_recognition_sface_2021dec.onnx"
 

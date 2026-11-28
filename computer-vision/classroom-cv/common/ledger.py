@@ -20,7 +20,9 @@ import time
 import uuid as uuidlib
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "ledger.db"
+from . import paths
+
+DB_PATH = paths.DATA_DIR / "ledger.db"
 
 COOLDOWN_S = 20.0     # 同一人同一机位多少秒内不重复记账
 MAX_DRIFT_S = 300.0   # 上报时间与本机时间差超过这个值，以接收时间为准

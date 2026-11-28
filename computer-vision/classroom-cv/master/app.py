@@ -22,11 +22,12 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from common import netcfg
+from common import paths
 from master.stats import router as stats_router
 
 VERSION = "0.6.0"
 EDGE_EXPECT = "0.5.0"      # 主电脑认为的最新从机版本；不一致就在界面上点出来
-APP_DIR = Path(__file__).resolve().parent.parent
+APP_DIR = paths.APP_ROOT
 SNAP_DIR = APP_DIR / "data" / "camtest"
 
 app = FastAPI(title="Classroom CV Master", version=VERSION)
