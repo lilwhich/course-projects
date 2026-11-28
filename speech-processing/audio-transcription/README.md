@@ -5,6 +5,18 @@
 把录音（mp3 / m4a / wav / flac / mp4 等）转成文字，同时生成带时间轴的 `.srt` 字幕。
 不上传云端、不需要 API Key，除第一次下载模型外全程可断网使用。
 
+## 下载（不装 Python）
+
+从 [Releases](https://github.com/lilwhich/course-projects/releases/tag/audio-transcription-v1.0.0) 下载 `AudioTranscribe.exe`（单文件，约 97 MB）：
+
+```cmd
+AudioTranscribe.exe 录音.m4a
+AudioTranscribe.exe D:\我的录音
+AudioTranscribe.exe 录音.m4a --model medium
+```
+
+参数与源码版完全一致。首次运行会按 `--model` 自动下载对应模型（tiny 约 75 MB，small 约 480 MB），之后可断网使用。
+
 ## 特点
 
 - **完全离线** —— 音频不出本机，隐私敏感场景可用
