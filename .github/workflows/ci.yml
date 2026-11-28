@@ -1,0 +1,40 @@
+name: CI
+
+# 只做语法与结构检查：不装第三方依赖、不下载模型权重。
+# 各项目的真实运行验证在各自机器的虚拟环境里做，不放进 CI。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    name: 语法检查 (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: 编译全部 Python 源文件
+        run: python -m compileall -q -x '(^|/)(\.venv|venv|__pycache__)/' .
+
+      - name: 检查项目骨架
+        run: |
+          fail=0
+          for d in computer-vision/*/ speech-processing/*/; do
+            [ -d "$d" ] || continue
+            [ -f "$d/README.md" ]        || { echo "缺 README: $d"; fail=1; }
+            [ -f "$d/requirements.txt" ] || { echo "缺 requirements.txt: $d"; fail=1; }
+            [ -f "$d/CHANGELOG.md" ]     || { echo "缺 CHANGELOG.md: $d"; fail=1; }
+            [ -f "$d/LICENSE" ]          || { echo "缺 LICENSE: $d"; fail=1; }
+          done
+          exit $fail
