@@ -10,9 +10,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 from . import vision
+
+log = logging.getLogger("rps.game")
 
 COUNTDOWN = 3.0      # 倒计时秒数
 LOCK_GRACE = 2.0     # 等对方出拳的最长宽限
@@ -240,8 +243,10 @@ class HostSession(BaseSession):
             if self.phase == PHASE_LOCKED and self.choice["peer"] is None:
                 s["me"]["choice"] = None
             await self.send({"t": "state", "s": s})
-        except Exception:
-            pass
+        except Exception as exc:
+            # 不打断回合，但必须留痕：早期 FakeCam 少一个属性时，
+            # 这里静默吞掉异常，表现为"界面一直不动"却毫无报错。
+            log.debug("状态广播失败：%s", exc)
 
 
 class GuestSession(BaseSession):

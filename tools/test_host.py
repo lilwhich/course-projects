@@ -8,10 +8,16 @@ from rps import game, vision
 
 
 class FakeCam:
-    """假装摄像头，永远出一个固定手势。"""
+    """假装摄像头，永远出一个固定手势。
+
+    必须实现 snapshot() 会读到的全部成员（fps / error / current / frozen 与
+    get_jpeg / reset / freeze）。少一个，broadcast_state 会抛异常并被吞掉，
+    表现为"一条状态都发不出去"，很难查。
+    """
     fps = 30.0
     error = None
     current = vision.ROCK
+    frozen = False
 
     def __init__(self, gesture):
         self.gesture = gesture

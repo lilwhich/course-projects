@@ -1,7 +1,13 @@
 """联机流程冒烟测试：用两个 WebSocket 客户端各代表一方，跑一整个回合。
 
 不需要真人做手势，识别结果会是 none，用于验证状态机、广播、判定与比分。
+
+前提：主机与从机进程都已在运行。端口默认 8000 / 8001，
+若启动时用了别的端口，照下面这样传：
+
+    python tools\\smoke_test.py --host-port 8400 --guest-port 8401
 """
+import argparse
 import asyncio, json, sys
 import aiohttp
 
@@ -35,12 +41,12 @@ async def drive(session, port, name, log):
     return log[name]
 
 
-async def main():
+async def main(host_port: int, guest_port: int) -> int:
     async with aiohttp.ClientSession() as sess:
         log = {}
         a, b = await asyncio.gather(
-            drive(sess, 8000, "host", log),
-            drive(sess, 8001, "guest", log),
+            drive(sess, host_port, "host", log),
+            drive(sess, guest_port, "guest", log),
         )
         for who, s in (("主机视角", a), ("从机视角", b)):
             print(f"\n--- {who} ---")
@@ -59,4 +65,9 @@ async def main():
         return 0 if ok else 1
 
 
-sys.exit(asyncio.run(main()))
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="联机冒烟测试")
+    ap.add_argument("--host-port", type=int, default=8000, help="主机网页端口")
+    ap.add_argument("--guest-port", type=int, default=8001, help="从机网页端口")
+    args = ap.parse_args()
+    sys.exit(asyncio.run(main(args.host_port, args.guest_port)))
