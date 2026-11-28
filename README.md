@@ -11,7 +11,10 @@
 | 计算机视觉 / 视觉识别 | 多张图片合成全景图 | Python · OpenCV · SIFT · RANSAC · 柱面投影 · 接缝搜索 | [`computer-vision/panorama-stitching`](computer-vision/panorama-stitching) |
 | 计算机视觉 / 人脸识别 | 教室在室人数统计（主从分布式） | Python · OpenCV · YuNet · SFace · FastAPI · SQLite · UDP 发现 | [`computer-vision/classroom-cv`](computer-vision/classroom-cv) |
 | 计算机视觉 / 行为识别 | 骨骼关键点人体行为识别（站/坐/走/蹲） | Python · YOLOv8-Pose · ultralytics · 时序特征 · 滑窗 · sklearn | [`computer-vision/pose-action`](computer-vision/pose-action) |
+| 计算机视觉 / 手势识别 | 石头剪刀布双人实时对战（局域网双机） | Python · MediaPipe · OpenCV · aiohttp WebSocket · PyInstaller | [`computer-vision/rps-battle`](computer-vision/rps-battle) |
 | 语音识别 / 语音处理 | 录音转文字（离线字幕生成） | Python · faster-whisper · PyAV · VAD · ModelScope · SRT | [`speech-processing/audio-transcription`](speech-processing/audio-transcription) |
+
+`computer-vision/rps-battle` 的两个打包 exe（各约 167 MB）超出单文件上限，不入库，从 [Release `rps-battle-v1.0.0`](https://github.com/lilwhich/course-projects/releases/tag/rps-battle-v1.0.0) 下载。
 
 ## 目录规范
 
