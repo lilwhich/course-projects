@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>石头 · 剪刀 · 布</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse"></span>
+      <span>石头 · 剪刀 · 布</span>
+    </div>
+    <div class="addr" id="addrChip" hidden title="点击复制">
+      <span>对方填</span><b id="addrText">—</b>
+    </div>
+    <div class="round">第 <b id="roundNum">0</b> 回合</div>
+    <div class="status" id="statusTag">待接入</div>
+  </header>
+
+  <main>
+    <section class="player" id="cardMe">
+      <div class="info">
+        <div class="who"><span class="me-tag">你</span><span id="myName">玩家</span></div>
+        <div class="score" id="myScore">0</div>
+      </div>
+      <div class="media">
+        <img id="video" src="/video" alt="">
+        <div class="live-badge" id="liveBadge">—</div>
+        <div class="cam-mask" id="camMask" hidden><span>摄像头未就绪</span></div>
+      </div>
+      <div class="hand" id="myHand">—</div>
+    </section>
+
+    <section class="arena">
+      <div class="ring-wrap" id="ringWrap">
+        <svg viewBox="0 0 120 120" class="ring">
+          <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+          <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"></circle>
+        </svg>
+        <span class="ring-num" id="ringNum">3</span>
+      </div>
+      <div class="verdict" id="verdict"></div>
+      <div class="toast" id="toast">等待对手接入…</div>
+      <div class="rule">三秒后定格 · 摄像头判定出拳</div>
+    </section>
+
+    <section class="player" id="cardPeer">
+      <div class="info">
+        <div class="who"><span id="peerName">对手</span></div>
+        <div class="score" id="peerScore">0</div>
+      </div>
+      <div class="media placeholder">
+        <div class="peer-state" id="peerState">未连接</div>
+      </div>
+      <div class="hand" id="peerHand">—</div>
+    </section>
+  </main>
+
+  <footer>
+    <button class="btn primary" id="readyBtn" disabled>准备好了</button>
+    <button class="btn ghost" id="quitBtn">退出程序</button>
+  </footer>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>

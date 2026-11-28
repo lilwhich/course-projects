@@ -1,0 +1,26 @@
+# ---- Python ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ---- PyInstaller ----
+build/
+dist/*
+# dist 里只留一个说明，exe 走 GitHub Release 附件（单文件超 100 MiB 上限）
+!dist/README.md
+*.spec
+
+# ---- 运行时产物 ----
+*.log
+rps.log
+_*.png
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

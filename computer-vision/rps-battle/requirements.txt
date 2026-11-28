@@ -1,0 +1,9 @@
+# mediapipe 目前只支持 Python 3.9 ~ 3.12，且要求 numpy<2
+numpy<2
+mediapipe==0.10.21
+opencv-python>=4.9
+matplotlib<3.10
+absl-py
+flatbuffers
+sounddevice
+aiohttp>=3.9
