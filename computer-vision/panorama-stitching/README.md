@@ -16,6 +16,18 @@
 
 ## 快速开始
 
+### 方式一：下载 exe（不装 Python）
+
+从 [Releases](https://github.com/lilwhich/course-projects/releases/tag/panorama-stitching-v1.0.0) 下载 `PanoStitch.exe`（单文件，约 59 MB）：
+
+```cmd
+PanoStitch.exe --images assets\source --scale 0.5
+```
+
+参数与源码版完全一致，见下文。单文件首次启动需解包，约 3~5 秒。
+
+### 方式二：源码运行
+
 ```bash
 pip install -r requirements.txt
 
@@ -25,6 +37,12 @@ python pano.py --images assets/source
 # 出高清图，并导出匹配连线图、逐张 warp 图
 python pano.py --images assets/source --scale 0.5 --ratio 0.75 \
     --nfeatures 10000 --dump-parts --output output
+```
+
+重新打包 exe：双击 `build.bat`，或在虚拟环境里执行
+
+```bash
+python -m PyInstaller --noconfirm --onefile --console --name PanoStitch pano.py
 ```
 
 > **依赖版本注意**：必须用 OpenCV 4.x。OpenCV 5.0 的 `detail_GraphCutSeamFinder` 存在内部断言 bug，本工程使用 4.11.0。

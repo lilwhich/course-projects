@@ -1,0 +1,11 @@
+# 打包与运行产物
+build/
+dist/
+output/
+output_*/
+
+# 虚拟环境
+.venv/
+venv/
+__pycache__/
+*.py[cod]
