@@ -1,0 +1,40 @@
+{
+  "title": "健身动作识别 — 批量分析交付包",
+  "out_dir": "data/processed/report",
+  "steps": ["batch", "clip", "video", "heatmap", "compare", "fatigue", "dashboard", "visual", "overview"],
+  "truth": "data/processed/manual/self_manual_truth.csv",
+  "stats_cache": "data/processed/sample/landmarks_cache",
+  "batches": [
+    {
+      "name": "squat",
+      "dir": "data/raw_multi/squat",
+      "config": "configs/squat.json",
+      "cache": "data/processed/multi/landmarks_cache"
+    },
+    {
+      "name": "pushup",
+      "dir": "data/raw_multi/pushup",
+      "config": "configs/pushup.json",
+      "cache": "data/processed/pushup/landmarks_cache",
+      "exclude": "data/processed/pushup/exclude.txt"
+    }
+  ],
+  "clips": [
+    {
+      "name": "lilwhich-MPFIT-squat-self-01",
+      "config": "configs/squat.json",
+      "cache": "data/processed/sample/landmarks_cache"
+    },
+    {
+      "name": "lilwhich-MPFIT-pullup-self-01",
+      "config": "configs/pullup.json",
+      "cache": "data/processed/sample/landmarks_cache",
+      "adaptive": true
+    },
+    {
+      "name": "lilwhich-MPFIT-pullup-pub-01",
+      "config": "configs/pullup.json",
+      "cache": "data/processed/sample/landmarks_cache"
+    }
+  ]
+}

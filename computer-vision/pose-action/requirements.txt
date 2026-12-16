@@ -1,8 +1,18 @@
-ultralytics>=8.3
-opencv-python>=4.9
-numpy>=1.24
-pandas>=2.1
-scikit-learn>=1.3
-joblib>=1.3
-matplotlib>=3.8
-openpyxl>=3.1
+# 运行时依赖（路线乙：Python 3.12 + mediapipe 0.10.21 旧版 solutions API）
+# 安装：  .venv\Scripts\python.exe -m pip install -r requirements.txt
+# 说明：mediapipe 0.10.21 要求 numpy<2，会自动把 numpy 降到 1.26.4；
+#      opencv 由 mediapipe 以 opencv-contrib-python 形式引入，不要另装 opencv-python（二者会互相覆盖 cv2）。
+
+mediapipe==0.10.21
+numpy==1.26.4
+opencv-contrib-python==4.11.0.86
+protobuf==4.25.9
+
+# 已实际使用（版本为实测值）：
+matplotlib==3.11.2       # 图表绘制（mediapipe 已间接引入）
+scikit-learn==1.9.1      # 动作类型识别与交叉验证
+PySide6==6.8.0           # 桌面界面（入口 app.py）
+
+# 安装提示（本机实测）：走代理环境时官方源可用但较慢（主包约 128 MB），
+# 清华镜像返回 403。安装命令：
+#   .venv\Scripts\python.exe -m pip install -r requirements.txt --progress-bar off

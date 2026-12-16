@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 计算机视觉 / 视觉识别 | 多张图片合成全景图 | Python · OpenCV · SIFT · RANSAC · 柱面投影 · 接缝搜索 | [`computer-vision/panorama-stitching`](computer-vision/panorama-stitching) |
 | 计算机视觉 / 人脸识别 | 教室在室人数统计（主从分布式） | Python · OpenCV · YuNet · SFace · FastAPI · SQLite · UDP 发现 | [`computer-vision/classroom-cv`](computer-vision/classroom-cv) |
-| 计算机视觉 / 行为识别 | 骨骼关键点人体行为识别（站/坐/走/蹲） | Python · YOLOv8-Pose · ultralytics · 时序特征 · 滑窗 · sklearn | [`computer-vision/pose-action`](computer-vision/pose-action) |
+| 计算机视觉 / 动作识别 | MediaPipe 健身动作识别与质量分析（深蹲 / 俯卧撑 / 引体向上） | Python · MediaPipe Pose · PySide6 · 阈值状态机 · 时序评分 | [`computer-vision/pose-action`](computer-vision/pose-action) |
 | 计算机视觉 / 手势识别 | 石头剪刀布双人实时对战（局域网双机） | Python · MediaPipe · OpenCV · aiohttp WebSocket · PyInstaller | [`computer-vision/rps-battle`](computer-vision/rps-battle) |
 | 语音识别 / 语音处理 | 录音转文字（离线字幕生成） | Python · faster-whisper · PyAV · VAD · ModelScope · SRT | [`speech-processing/audio-transcription`](speech-processing/audio-transcription) |
 
@@ -25,7 +25,7 @@
 | rps-battle | `RPS-Host.exe`、`RPS-Guest.exe` | 各 167 MB | [v1.0.0](https://github.com/lilwhich/course-projects/releases/tag/rps-battle-v1.0.0) |
 | audio-transcription | `AudioTranscribe.exe` | 97 MB | [v1.0.0](https://github.com/lilwhich/course-projects/releases/tag/audio-transcription-v1.0.0) |
 
-`pose-action` 依赖 ultralytics（含 torch），打成单文件超过 1 GB 且稳定性差，未提供 exe，按 README 在本地虚拟环境运行。其模型权重（`yolov8n-pose.pt`）与采集数据同样不入库，README 里给了下载地址与生成命令。
+`pose-action` 基于 MediaPipe Pose 与 PySide6，需按 README 建立 Python 3.12 虚拟环境运行，未提供单文件 exe。动作分类模型权重（`data/models/exercise_knn.pkl`）与公开演示素材库（`demo_assets/`）已随仓库提供，个人自采视频、原始素材与处理缓存不入库，详见项目 README。
 
 ## 目录规范
 
@@ -41,7 +41,7 @@
         └── process/       中间过程图
 ```
 
-体积大的第三方模型、运行时数据、原始素材不进版本库，由各项目自己的 `.gitignore` 排除，README 里写下载方式。
+体积大的第三方模型、运行时数据、原始素材原则上不进版本库，由各项目自己的 `.gitignore` 排除，README 里写下载或生成方式；随项目演示必需的公开授权素材由各项目 README 说明来源与许可。
 
 ## 环境约定
 
@@ -71,7 +71,7 @@ python scripts/check_repo.py --staged
 
 代码采用 [MIT 许可](LICENSE)。
 
-第三方内容不适用本仓库的 MIT 条款：`computer-vision/classroom-cv` 的人脸模型来自 [OpenCV Zoo](https://github.com/opencv/opencv_zoo)，`speech-processing/audio-transcription` 使用的 faster-whisper 及其 Whisper 权重版权归各自作者，遵循其原始许可。
+第三方内容不适用本仓库的 MIT 条款：`computer-vision/classroom-cv` 的人脸模型来自 [OpenCV Zoo](https://github.com/opencv/opencv_zoo)，`speech-processing/audio-transcription` 使用的 faster-whisper 及其 Whisper 权重版权归各自作者，遵循其原始许可；`computer-vision/pose-action` 使用的 MediaPipe 遵循 Apache-2.0，演示视频来自 Pexels / Coverr，授权与作者信息见该项目 `demo_assets/ASSET_SOURCES.md`。
 
 ---
 

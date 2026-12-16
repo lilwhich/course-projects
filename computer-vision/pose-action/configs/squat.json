@@ -1,0 +1,85 @@
+{
+  "exercise": "squat",
+  "display_name": "深蹲",
+  "primary_angle": "knee",
+  "visibility_threshold": 0.5,
+  "counter": {
+    "up_threshold": 150.0,
+    "down_threshold": 110.0,
+    "min_rep_interval_s": 0.5,
+    "min_low_dwell_s": 0.1,
+    "min_high_dwell_s": 0.1,
+    "count_on": "bottom",
+    "adaptive": {
+      "stand_percentile": 90.0,
+      "deepest_percentile": 2.0,
+      "down_fraction": 0.5,
+      "up_fraction": 0.25,
+      "min_range_deg": 20.0
+    }
+  },
+  "smoothing": {
+    "median_window": 5,
+    "sigma_window": 7,
+    "n_sigma": 2.0,
+    "ema_alpha": null
+  },
+  "quality": {
+    "weights": {
+      "depth": 0.4,
+      "trunk": 0.3,
+      "symmetry": 0.3
+    },
+    "metrics": {
+      "depth": {
+        "label_zh": "下蹲深度",
+        "kind": "primary",
+        "score_on": "absolute",
+        "columns": {
+          "min": "min_knee_deg",
+          "stand": "stand_knee_deg",
+          "rom": "knee_rom_deg"
+        },
+        "anchors": {
+          "absolute": [60.0, 110.0],
+          "rom": [100.0, 50.0]
+        }
+      },
+      "trunk": {
+        "label_zh": "躯干前倾",
+        "kind": "deviation",
+        "series": "trunk_tilt",
+        "reference": 0.0,
+        "column": "trunk_lean_deg",
+        "anchors": [40.0, 75.0],
+        "valid_max": 90.0,
+        "informative": {
+          "kind": "median_min",
+          "threshold": 8.0
+        }
+      },
+      "symmetry": {
+        "label_zh": "左右对称",
+        "kind": "sides",
+        "column": "symmetry_deg",
+        "anchors": [5.0, 25.0],
+        "valid_max": 60.0,
+        "informative": {
+          "kind": "share",
+          "threshold": 0.5
+        }
+      }
+    },
+    "stand_window_s": 0.5,
+    "stand_ref_percentile": 95.0,
+    "stand_tolerance_deg": 10.0,
+    "bottom_window_s": 0.15,
+    "min_rep_duration_s": 0.6,
+    "max_rep_duration_s": 15.0,
+    "grade_bands": [
+      [85.0, "good"],
+      [70.0, "fair"],
+      [55.0, "marginal"]
+    ]
+  }
+}

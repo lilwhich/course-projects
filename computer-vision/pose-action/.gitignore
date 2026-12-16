@@ -1,42 +1,36 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-
-# 虚拟环境（体积 1.4G，绝不入库）
+# Python 环境与缓存
 .venv/
-venv/
-
-# 本机专属配置：换电脑后要重新填
-camera_source.txt
-camera_rotate.txt
-
-# 检测权重：第三方文件，按 README「权重与数据」自行下载
-*.pt
-*.pth
-*.onnx
-
-# 训练产物与采集数据：体积大，可由脚本重新生成
-models/*.pkl
-data/raw/
-data/features/
-data/demo/
-
-# 运行生成的报告（reports/doc 下的配图照常入库）
-reports/confusion_*.png
-reports/report_*.png
-reports/*.xlsx
-
-# 临时测试产物
-reports/_phone_test.jpg
-reports/_ui_*.png
-reports/_test_*.png
-reports/机位_*.png
-reports/机位截图_*.png
-
-# 编辑器
-.vscode/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
 .idea/
-*.swp
-Thumbs.db
-desktop.ini
+
+# WorkBuddy 本地工作目录
+.workbuddy/
+
+# 运行日志、输出结果、交付打包与第三方参考副本
+logs/
+output/
+deliver/
+reference/
+
+# 数据目录：仅保留说明文档、模型权重与公开数据集
+# （原始视频、抽帧/缓存结果、SQLite 运行库均不入库）
+data/processed/
+data/raw/
+data/raw_multi/
+data/records.db
+
+# 用户个人自采视频（仅精确匹配项目根目录下的这 5 个文件，本地文件保留）
+/lilwhich-MPFIT-pullup-self-01.mp4
+/lilwhich-MPFIT-pushup-self-01.mp4
+/lilwhich-MPFIT-pushup-self-02.mp4
+/lilwhich-MPFIT-squat-self-01.mp4
+/lilwhich-MPFIT-squat-self-02.mp4
+
+# 编辑器/文档工具临时文件与核查截图
+*.miora
+_preview_*.jpg
+_chk_*.jpg
+_new_*.jpg

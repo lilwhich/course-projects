@@ -1,0 +1,2544 @@
+{
+  "generated": "2026-12-16 11:23:27",
+  "tool": "tools/check_demo_assets.py",
+  "pipeline": "MediaPipe Pose (configs/pose.json) -> analysis.analyse()",
+  "note": "计数均为演示素材上的实测值，非人工点数真值；负样本类别按固定/自适应两种口径分别记录。",
+  "results": [
+    {
+      "file": "squat/squat_01_woman_outdoor_side.mp4",
+      "category": "squat",
+      "title": "A Woman Doing Squats",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/a-woman-doing-squats-8402111/",
+      "author": "RDNE Stock project",
+      "license": "Pexels License",
+      "expected_action": "squat",
+      "recommended": true,
+      "decoded": 491,
+      "decode_ok": true,
+      "det_frames": 491,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 491,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 35.0,
+      "used_vis_mean": 0.97,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 3,
+            "segments": 4,
+            "valid_reps": 4,
+            "mean_score": 91.4,
+            "angle_min": 57.4,
+            "angle_max": 174.6,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 262,
+            "down_ratio": 0.534,
+            "event_times_s": [
+              4.07,
+              9.63,
+              15.37
+            ]
+          },
+          "adaptive": {
+            "count": 3,
+            "segments": 4,
+            "valid_reps": 4,
+            "mean_score": 91.4,
+            "angle_min": 57.4,
+            "angle_max": 174.6,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 260,
+            "down_ratio": 0.53,
+            "event_times_s": [
+              4.0,
+              9.57,
+              15.27
+            ]
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 67.8,
+            "angle_max": 117.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 491,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 3,
+            "segments": 5,
+            "valid_reps": 1,
+            "mean_score": 56.7,
+            "angle_min": 67.8,
+            "angle_max": 117.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 287,
+            "down_ratio": 0.585,
+            "event_times_s": [
+              3.67,
+              9.07,
+              14.33
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 58.9,
+            "angle_min": 67.8,
+            "angle_max": 117.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 491,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 3,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 61.0,
+            "angle_min": 67.8,
+            "angle_max": 117.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 287,
+            "down_ratio": 0.585,
+            "event_times_s": [
+              3.67,
+              9.07,
+              14.33
+            ]
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "户外侧面，女性单人全身；固定/自适应计数均 3 次，最低膝角 58°（偏浅蹲）；检出 100%。",
+      "library_width": 720,
+      "library_height": 1280,
+      "fps": 30.0,
+      "reported_frames": 491,
+      "duration_s": 16.33,
+      "visible_edges_total": 35,
+      "primary_action": "squat",
+      "primary_count_fixed": 3,
+      "primary_count_adaptive": 3,
+      "primary_segments": 4,
+      "primary_valid_reps": 4,
+      "primary_mean_score": 91.4,
+      "primary_angle": "knee",
+      "primary_side": "left",
+      "seconds": 12.8
+    },
+    {
+      "file": "squat/squat_02_woman_gym_medicine_ball_side.mp4",
+      "category": "squat",
+      "title": "A Woman Squatting While Carrying A Fitness Ball",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/a-woman-squatting-while-carrying-a-fitness-ball-7690493/",
+      "author": "cottonbro studio",
+      "license": "Pexels License",
+      "expected_action": "squat",
+      "recommended": true,
+      "decoded": 379,
+      "decode_ok": true,
+      "det_frames": 379,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 379,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 31.0,
+      "used_vis_mean": 0.87,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 3,
+            "segments": 3,
+            "valid_reps": 3,
+            "mean_score": 69.9,
+            "angle_min": 51.7,
+            "angle_max": 178.7,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 195,
+            "down_ratio": 0.515,
+            "event_times_s": [
+              2.64,
+              7.16,
+              11.6
+            ]
+          },
+          "adaptive": {
+            "count": 3,
+            "segments": 3,
+            "valid_reps": 3,
+            "mean_score": 69.9,
+            "angle_min": 51.7,
+            "angle_max": 178.7,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 200,
+            "down_ratio": 0.528,
+            "event_times_s": [
+              2.52,
+              7.12,
+              11.52
+            ]
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 71.1,
+            "angle_max": 94.6,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 379,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 71.1,
+            "angle_max": 94.6,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 379,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 67.0,
+            "angle_min": 71.1,
+            "angle_max": 94.6,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 379,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 67.0,
+            "angle_min": 71.1,
+            "angle_max": 94.6,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 379,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "健身房侧面，加大码女性手持药球；固定/自适应均 3 次，最低膝角 52°；检出 100%。",
+      "library_width": 676,
+      "library_height": 1280,
+      "fps": 25.0,
+      "reported_frames": 379,
+      "duration_s": 15.12,
+      "visible_edges_total": 35,
+      "primary_action": "squat",
+      "primary_count_fixed": 3,
+      "primary_count_adaptive": 3,
+      "primary_segments": 3,
+      "primary_valid_reps": 3,
+      "primary_mean_score": 69.9,
+      "primary_angle": "knee",
+      "primary_side": "left",
+      "seconds": 10.2
+    },
+    {
+      "file": "squat/squat_03_woman_gym_mask_ball_side.mp4",
+      "category": "squat",
+      "title": "Woman Doing Squats in the Gym",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/woman-doing-squats-in-the-gym-6980765/",
+      "author": "Monstera Production",
+      "license": "Pexels License",
+      "expected_action": "squat",
+      "recommended": false,
+      "decoded": 618,
+      "decode_ok": true,
+      "det_frames": 618,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 618,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 33.1,
+      "used_vis_mean": 0.94,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 4,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 62.7,
+            "angle_min": 73.7,
+            "angle_max": 179.9,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 269,
+            "down_ratio": 0.435,
+            "event_times_s": [
+              3.6,
+              8.73,
+              14.43,
+              19.93
+            ]
+          },
+          "adaptive": {
+            "count": 4,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 62.7,
+            "angle_min": 73.7,
+            "angle_max": 179.9,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 306,
+            "down_ratio": 0.495,
+            "event_times_s": [
+              3.27,
+              8.4,
+              14.13,
+              19.7
+            ]
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 4,
+            "segments": 5,
+            "valid_reps": 4,
+            "mean_score": 40.7,
+            "angle_min": 52.3,
+            "angle_max": 179.9,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 327,
+            "down_ratio": 0.529,
+            "event_times_s": [
+              3.1,
+              8.43,
+              13.73,
+              19.3
+            ]
+          },
+          "adaptive": {
+            "count": 4,
+            "segments": 5,
+            "valid_reps": 4,
+            "mean_score": 40.7,
+            "angle_min": 52.3,
+            "angle_max": 179.9,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 343,
+            "down_ratio": 0.555,
+            "event_times_s": [
+              3.03,
+              8.33,
+              13.67,
+              19.23
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 4,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 46.0,
+            "angle_min": 52.3,
+            "angle_max": 179.9,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 338,
+            "down_ratio": 0.547,
+            "event_times_s": [
+              3.1,
+              8.43,
+              13.73,
+              19.3
+            ]
+          },
+          "adaptive": {
+            "count": 4,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 46.0,
+            "angle_min": 52.3,
+            "angle_max": 179.9,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 343,
+            "down_ratio": 0.555,
+            "event_times_s": [
+              3.03,
+              8.33,
+              13.67,
+              19.23
+            ]
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "健身房侧面，女性戴口罩持球/弹力带；固定/自适应深蹲均 4 次，最低膝角 74°（浅蹲）。同一段用俯卧撑或引体配置也会各计 4 次（持球屈肘被肘角阈值误触发），适合讲“必须选对动作配置”。",
+      "library_width": 1280,
+      "library_height": 676,
+      "fps": 30.0,
+      "reported_frames": 618,
+      "duration_s": 20.57,
+      "visible_edges_total": 35,
+      "primary_action": "squat",
+      "primary_count_fixed": 4,
+      "primary_count_adaptive": 4,
+      "primary_segments": 5,
+      "primary_valid_reps": 5,
+      "primary_mean_score": 62.7,
+      "primary_angle": "knee",
+      "primary_side": "left",
+      "seconds": 16.3
+    },
+    {
+      "file": "pushup/pushup_01_man_beach_side.mp4",
+      "category": "pushup",
+      "title": "Person Working Out on the Outdoors",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/person-working-out-on-the-outdoors-4928042/",
+      "author": "Ketut Subiyanto",
+      "license": "Pexels License",
+      "expected_action": "pushup",
+      "recommended": true,
+      "decoded": 178,
+      "decode_ok": true,
+      "det_frames": 178,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 178,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 25.0,
+      "used_vis_mean": 0.61,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 7,
+            "segments": 7,
+            "valid_reps": 7,
+            "mean_score": 58.7,
+            "angle_min": 76.7,
+            "angle_max": 173.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 101,
+            "down_ratio": 0.567,
+            "event_times_s": [
+              0.5,
+              1.79,
+              2.79,
+              3.88,
+              4.96,
+              6.09,
+              7.22
+            ]
+          },
+          "adaptive": {
+            "count": 7,
+            "segments": 7,
+            "valid_reps": 7,
+            "mean_score": 58.7,
+            "angle_min": 76.7,
+            "angle_max": 173.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 113,
+            "down_ratio": 0.635,
+            "event_times_s": [
+              0.42,
+              1.71,
+              2.75,
+              3.84,
+              4.92,
+              6.05,
+              7.17
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 6,
+            "segments": 7,
+            "valid_reps": 7,
+            "mean_score": 75.2,
+            "angle_min": 76.7,
+            "angle_max": 173.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 107,
+            "down_ratio": 0.601,
+            "event_times_s": [
+              0.5,
+              1.79,
+              2.79,
+              3.88,
+              4.96,
+              6.09
+            ]
+          },
+          "adaptive": {
+            "count": 6,
+            "segments": 7,
+            "valid_reps": 7,
+            "mean_score": 75.2,
+            "angle_min": 76.7,
+            "angle_max": 173.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 113,
+            "down_ratio": 0.635,
+            "event_times_s": [
+              0.42,
+              1.71,
+              2.75,
+              3.84,
+              4.92,
+              6.05
+            ]
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "海滩侧前方机位，男性单人；固定/自适应均计数 7 次，肘角最低 77°；检出 100%，用时仅 7.4 s。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 23.98,
+      "reported_frames": 178,
+      "duration_s": 7.38,
+      "visible_edges_total": 35,
+      "primary_action": "pushup",
+      "primary_count_fixed": 7,
+      "primary_count_adaptive": 7,
+      "primary_segments": 7,
+      "primary_valid_reps": 7,
+      "primary_mean_score": 58.7,
+      "primary_angle": "elbow",
+      "primary_side": "left",
+      "seconds": 4.8
+    },
+    {
+      "file": "pushup/pushup_02_man_gym_incline_side.mp4",
+      "category": "pushup",
+      "title": "Man Doing Incline Push-Ups",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/man-doing-incline-push-ups-6388865/",
+      "author": "Tima Miroshnichenko",
+      "license": "Pexels License",
+      "expected_action": "pushup",
+      "recommended": true,
+      "decoded": 796,
+      "decode_ok": true,
+      "det_frames": 791,
+      "det_rate_pct": 99.4,
+      "skeleton_frames": 791,
+      "skeleton_frame_rate_pct": 99.4,
+      "mean_edges": 22.3,
+      "used_vis_mean": 0.47,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 136.9,
+            "angle_max": 164.4,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 13.6,
+            "angle_min": 136.9,
+            "angle_max": 164.4,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 780,
+            "down_ratio": 0.98,
+            "event_times_s": [
+              0.64
+            ]
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 17,
+            "segments": 17,
+            "valid_reps": 16,
+            "mean_score": 16.9,
+            "angle_min": 28.0,
+            "angle_max": 166.4,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 478,
+            "down_ratio": 0.601,
+            "event_times_s": [
+              0.24,
+              2.28,
+              4.16,
+              6.04,
+              7.96,
+              9.52,
+              10.96,
+              12.6,
+              14.44,
+              16.32,
+              18.2,
+              20.36,
+              22.2,
+              24.24,
+              26.52,
+              28.48,
+              30.28
+            ]
+          },
+          "adaptive": {
+            "count": 17,
+            "segments": 17,
+            "valid_reps": 16,
+            "mean_score": 16.9,
+            "angle_min": 28.0,
+            "angle_max": 166.4,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 467,
+            "down_ratio": 0.587,
+            "event_times_s": [
+              0.2,
+              2.24,
+              4.12,
+              6.04,
+              7.92,
+              9.48,
+              10.92,
+              12.6,
+              14.4,
+              16.28,
+              18.16,
+              20.36,
+              22.16,
+              24.2,
+              26.48,
+              28.44,
+              30.24
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 9,
+            "segments": 10,
+            "valid_reps": 10,
+            "mean_score": 58.2,
+            "angle_min": 28.0,
+            "angle_max": 166.4,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 596,
+            "down_ratio": 0.749,
+            "event_times_s": [
+              6.04,
+              7.96,
+              9.52,
+              18.2,
+              20.36,
+              22.2,
+              24.24,
+              26.52,
+              28.48
+            ]
+          },
+          "adaptive": {
+            "count": 16,
+            "segments": 17,
+            "valid_reps": 17,
+            "mean_score": 53.5,
+            "angle_min": 28.0,
+            "angle_max": 166.4,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 467,
+            "down_ratio": 0.587,
+            "event_times_s": [
+              2.24,
+              4.12,
+              6.04,
+              7.92,
+              9.48,
+              10.92,
+              12.6,
+              14.4,
+              16.28,
+              18.16,
+              20.36,
+              22.16,
+              24.2,
+              26.48,
+              28.44,
+              30.24
+            ]
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "健身房侧面，手撑长凳的上斜俯卧撑；固定/自适应均 16 次，肘角最低 52°；检出 99.4%。动作属上斜变式，演示时需说明。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 25.0,
+      "reported_frames": 796,
+      "duration_s": 31.8,
+      "visible_edges_total": 35,
+      "primary_action": "pushup",
+      "primary_count_fixed": 17,
+      "primary_count_adaptive": 17,
+      "primary_segments": 17,
+      "primary_valid_reps": 16,
+      "primary_mean_score": 16.9,
+      "primary_angle": "elbow",
+      "primary_side": "right",
+      "seconds": 21.2
+    },
+    {
+      "file": "pushup/pushup_03_man_outdoor_frontish.mp4",
+      "category": "pushup",
+      "title": "A man doing push-ups",
+      "platform": "Coverr",
+      "page_url": "https://coverr.co/videos/a-man-doing-push-ups-uxcb8cyu50",
+      "author": "Coverr（发布方，页面未署个人作者）",
+      "license": "Coverr License",
+      "expected_action": "pushup",
+      "recommended": true,
+      "decoded": 416,
+      "decode_ok": true,
+      "det_frames": 416,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 416,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 25.1,
+      "used_vis_mean": 0.62,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 5,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 86.7,
+            "angle_min": 53.6,
+            "angle_max": 173.1,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 208,
+            "down_ratio": 0.5,
+            "event_times_s": [
+              1.38,
+              4.5,
+              7.62,
+              10.96,
+              14.25
+            ]
+          },
+          "adaptive": {
+            "count": 5,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 86.7,
+            "angle_min": 53.6,
+            "angle_max": 173.1,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 213,
+            "down_ratio": 0.512,
+            "event_times_s": [
+              1.33,
+              4.46,
+              7.62,
+              10.96,
+              14.21
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 5,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 98.4,
+            "angle_min": 53.6,
+            "angle_max": 173.1,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 226,
+            "down_ratio": 0.543,
+            "event_times_s": [
+              1.38,
+              4.5,
+              7.62,
+              10.96,
+              14.25
+            ]
+          },
+          "adaptive": {
+            "count": 5,
+            "segments": 5,
+            "valid_reps": 5,
+            "mean_score": 98.4,
+            "angle_min": 53.6,
+            "angle_max": 173.1,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 213,
+            "down_ratio": 0.512,
+            "event_times_s": [
+              1.33,
+              4.46,
+              7.62,
+              10.96,
+              14.21
+            ]
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "户外草地正面略偏侧机位；固定/自适应均 5 次，肘角最低 54°；检出 100%。正面视角肘角在像平面有压缩，计数低于侧面素材，但状态机输出稳定。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 24.0,
+      "reported_frames": 416,
+      "duration_s": 17.29,
+      "visible_edges_total": 35,
+      "primary_action": "pushup",
+      "primary_count_fixed": 5,
+      "primary_count_adaptive": 5,
+      "primary_segments": 5,
+      "primary_valid_reps": 5,
+      "primary_mean_score": 86.7,
+      "primary_angle": "elbow",
+      "primary_side": "left",
+      "seconds": 11.1
+    },
+    {
+      "file": "crunch/crunch_01_woman_outdoor_mat.mp4",
+      "category": "crunch",
+      "title": "Workout Enthusiast Doing Ab Crunches on Yoga Mat Outdoors",
+      "platform": "Coverr",
+      "page_url": "https://coverr.co/videos/outdoor-morning-crunch-workout",
+      "author": "Coverr（发布方，页面未署个人作者）",
+      "license": "Coverr License",
+      "expected_action": "unconfigured",
+      "recommended": true,
+      "decoded": 429,
+      "decode_ok": true,
+      "det_frames": 429,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 429,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 35.0,
+      "used_vis_mean": 0.98,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 43.4,
+            "angle_min": 108.1,
+            "angle_max": 139.2,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 309,
+            "down_ratio": 0.72,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 2,
+            "segments": 2,
+            "valid_reps": 2,
+            "mean_score": 11.5,
+            "angle_min": 108.1,
+            "angle_max": 139.2,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 172,
+            "down_ratio": 0.401,
+            "event_times_s": [
+              3.68,
+              13.56
+            ]
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 4.1,
+            "angle_max": 27.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 429,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 2,
+            "segments": 2,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 4.1,
+            "angle_max": 27.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 148,
+            "down_ratio": 0.345,
+            "event_times_s": [
+              4.96,
+              14.12
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 48.3,
+            "angle_min": 4.1,
+            "angle_max": 27.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 429,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 2,
+            "segments": 2,
+            "valid_reps": 2,
+            "mean_score": 55.4,
+            "angle_min": 4.1,
+            "angle_max": 27.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 148,
+            "down_ratio": 0.345,
+            "event_times_s": [
+              4.96,
+              14.12
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "自适应阈值下 squat 配置误计 2 次",
+        "自适应阈值下 pushup 配置误计 2 次",
+        "自适应阈值下 pullup 配置误计 2 次"
+      ],
+      "notes": "户外垫上卷腹，女性单人；固定阈值三套配置全部 0 次；自适应阈值三套配置各误计 2 次（躯干起伏被当成周期性关节变化）。演示负样本时必须用固定阈值。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 25.0,
+      "reported_frames": 429,
+      "duration_s": 17.12,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 2,
+        "pushup": 2,
+        "pullup": 2
+      },
+      "seconds": 11.4
+    },
+    {
+      "file": "crunch/crunch_02_woman_outdoor_mat.mp4",
+      "category": "crunch",
+      "title": "Slow-Mo of a Woman Performing Crunches on Exercise Mat",
+      "platform": "Coverr",
+      "page_url": "https://coverr.co/videos/outdoor-fitness-routine",
+      "author": "Coverr（发布方，页面未署个人作者）",
+      "license": "Coverr License",
+      "expected_action": "unconfigured",
+      "recommended": false,
+      "decoded": 500,
+      "decode_ok": true,
+      "det_frames": 500,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 500,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 28.9,
+      "used_vis_mean": 0.83,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 54.9,
+            "angle_min": 82.5,
+            "angle_max": 98.0,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 500,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 54.9,
+            "angle_min": 82.5,
+            "angle_max": 98.0,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 500,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 30.0,
+            "angle_max": 145.5,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 489,
+            "down_ratio": 0.978,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 30.0,
+            "angle_max": 145.5,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 370,
+            "down_ratio": 0.74,
+            "event_times_s": [
+              3.12
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 46.7,
+            "angle_min": 30.0,
+            "angle_max": 145.5,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 500,
+            "down_ratio": 1.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 46.7,
+            "angle_min": 30.0,
+            "angle_max": 145.5,
+            "primary_angle": "elbow",
+            "side": "right",
+            "down_frames": 370,
+            "down_ratio": 0.74,
+            "event_times_s": [
+              3.12
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "自适应阈值下 pushup 配置误计 1 次",
+        "自适应阈值下 pullup 配置误计 1 次"
+      ],
+      "notes": "户外垫上卷腹（慢动作）；固定阈值下俯卧撑配置误计 1 次、深蹲/引体 0 次；自适应俯卧撑 1 次。与 crunch_01 场景和人物相近，多样性有限。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 25.0,
+      "reported_frames": 500,
+      "duration_s": 19.96,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 1,
+        "pullup": 1
+      },
+      "seconds": 13.4
+    },
+    {
+      "file": "lunge/lunge_01_woman_outdoor_front.mp4",
+      "category": "lunge",
+      "title": "Woman Doing Lunges Outdoors",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/woman-doing-lunges-outdoors-2785534/",
+      "author": "cottonbro studio",
+      "license": "Pexels License",
+      "expected_action": "unconfigured",
+      "recommended": true,
+      "decoded": 193,
+      "decode_ok": true,
+      "det_frames": 193,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 193,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 32.3,
+      "used_vis_mean": 0.89,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 157.2,
+            "angle_max": 179.6,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 2,
+            "segments": 2,
+            "valid_reps": 2,
+            "mean_score": 42.9,
+            "angle_min": 157.2,
+            "angle_max": 179.6,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 91,
+            "down_ratio": 0.472,
+            "event_times_s": [
+              1.8,
+              7.48
+            ]
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 124.1,
+            "angle_max": 179.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 44.9,
+            "angle_min": 124.1,
+            "angle_max": 179.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 99,
+            "down_ratio": 0.513,
+            "event_times_s": [
+              1.28
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 124.1,
+            "angle_max": 179.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 44.9,
+            "angle_min": 124.1,
+            "angle_max": 179.5,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 99,
+            "down_ratio": 0.513,
+            "event_times_s": [
+              1.28
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "自适应阈值下 squat 配置误计 2 次",
+        "自适应阈值下 pushup 配置误计 1 次",
+        "自适应阈值下 pullup 配置误计 1 次"
+      ],
+      "notes": "户外正面弓步，女性单人；固定阈值三套配置全部 0 次；自适应阈值下深蹲误计 2 次、俯卧撑/引体各 1 次。",
+      "library_width": 720,
+      "library_height": 1280,
+      "fps": 25.0,
+      "reported_frames": 193,
+      "duration_s": 7.68,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 2,
+        "pushup": 1,
+        "pullup": 1
+      },
+      "seconds": 5.3
+    },
+    {
+      "file": "lunge/lunge_02_woman_park_side.mp4",
+      "category": "lunge",
+      "title": "A Woman Stretching",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/a-woman-stretching-7597237/",
+      "author": "Miriam Alonso",
+      "license": "Pexels License",
+      "expected_action": "unconfigured",
+      "recommended": false,
+      "decoded": 240,
+      "decode_ok": true,
+      "det_frames": 240,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 240,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 32.0,
+      "used_vis_mean": 0.86,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 116.9,
+            "angle_max": 177.7,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 0.0,
+            "angle_min": 116.9,
+            "angle_max": 177.7,
+            "primary_angle": "knee",
+            "side": "right",
+            "down_frames": 117,
+            "down_ratio": 0.487,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 1,
+            "segments": 2,
+            "valid_reps": 1,
+            "mean_score": 52.9,
+            "angle_min": 100.7,
+            "angle_max": 164.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 202,
+            "down_ratio": 0.842,
+            "event_times_s": [
+              6.3
+            ]
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 2,
+            "valid_reps": 1,
+            "mean_score": 52.9,
+            "angle_min": 100.7,
+            "angle_max": 164.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 205,
+            "down_ratio": 0.854,
+            "event_times_s": [
+              6.13
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 1,
+            "segments": 2,
+            "valid_reps": 2,
+            "mean_score": 55.4,
+            "angle_min": 100.7,
+            "angle_max": 164.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 204,
+            "down_ratio": 0.85,
+            "event_times_s": [
+              6.3
+            ]
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 2,
+            "valid_reps": 2,
+            "mean_score": 55.4,
+            "angle_min": 100.7,
+            "angle_max": 164.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 205,
+            "down_ratio": 0.854,
+            "event_times_s": [
+              6.13
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "固定阈值下 pushup 配置误计 1 次",
+        "自适应阈值下 pushup 配置误计 1 次",
+        "固定阈值下 pullup 配置误计 1 次",
+        "自适应阈值下 pullup 配置误计 1 次"
+      ],
+      "notes": "公园侧面弓步/拉伸；固定阈值下深蹲 0 次，但俯卧撑与引体各误计 1 次；自适应阈值同样各 1 次。动作更接近拉伸，不是标准连续弓步。",
+      "library_width": 720,
+      "library_height": 1280,
+      "fps": 23.98,
+      "reported_frames": 240,
+      "duration_s": 9.97,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 1,
+        "pullup": 1
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 1,
+        "pullup": 1
+      },
+      "seconds": 6.5
+    },
+    {
+      "file": "idle/idle_01_woman_gym_standing.mp4",
+      "category": "idle",
+      "title": "Woman Standing in a Exercising Area",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/woman-standing-in-a-exercising-area-6389053/",
+      "author": "Tima Miroshnichenko",
+      "license": "Pexels License",
+      "expected_action": "none",
+      "recommended": true,
+      "decoded": 402,
+      "decode_ok": true,
+      "det_frames": 402,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 402,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 29.3,
+      "used_vis_mean": 0.86,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 172.9,
+            "angle_max": 179.8,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 172.9,
+            "angle_max": 179.8,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 166.3,
+            "angle_max": 172.4,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 166.3,
+            "angle_max": 172.4,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 166.3,
+            "angle_max": 172.4,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 166.3,
+            "angle_max": 172.4,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "健身房全身站立 16 s，女性单人；检出 100%；固定与自适应阈值三套配置全部 0 次，肘/膝角稳定。最适合做“站着不计数”的对照。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 25.0,
+      "reported_frames": 402,
+      "duration_s": 16.04,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "seconds": 10.8
+    },
+    {
+      "file": "idle/idle_02_woman_park_phone.mp4",
+      "category": "idle",
+      "title": "Active Lifestyle: Outdoor Dumbbell Strength Training",
+      "platform": "Coverr",
+      "page_url": "https://coverr.co/videos/active-lifestyle-outdoor-exercise",
+      "author": "Coverr（发布方，页面未署个人作者）",
+      "license": "Coverr License",
+      "expected_action": "none",
+      "recommended": false,
+      "decoded": 580,
+      "decode_ok": true,
+      "det_frames": 580,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 580,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 24.5,
+      "used_vis_mean": 0.57,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 16.5,
+            "angle_max": 171.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 506,
+            "down_ratio": 0.872,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 16.5,
+            "angle_max": 171.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 494,
+            "down_ratio": 0.852,
+            "event_times_s": []
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 78.5,
+            "angle_min": 16.5,
+            "angle_max": 171.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 514,
+            "down_ratio": 0.886,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 78.5,
+            "angle_min": 16.5,
+            "angle_max": 171.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 494,
+            "down_ratio": 0.852,
+            "event_times_s": []
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "公园站立看手机；固定与自适应阈值全部 0 次，检出 100%。下蹲与踝部可见度偏低（14 个使用点平均可见度 0.57），骨架下半身稳定性一般；标题含 Dumbbell Strength Training 但画面是站立准备阶段，名实不完全相符。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 25.0,
+      "reported_frames": 580,
+      "duration_s": 23.16,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "seconds": 15.5
+    },
+    {
+      "file": "other/other_01_man_jumping_jacks_outdoor.mp4",
+      "category": "other",
+      "title": "Man doing jumping jacks",
+      "platform": "Coverr",
+      "page_url": "https://coverr.co/videos/man-doing-jumping-jacks-6wqz2k7nap",
+      "author": "Coverr（发布方，页面未署个人作者）",
+      "license": "Coverr License",
+      "expected_action": "none",
+      "recommended": false,
+      "decoded": 471,
+      "decode_ok": true,
+      "det_frames": 471,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 471,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 35.0,
+      "used_vis_mean": 0.99,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 160.2,
+            "angle_max": 179.6,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 160.2,
+            "angle_max": 179.6,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 147.5,
+            "angle_max": 178.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 8,
+            "segments": 9,
+            "valid_reps": 9,
+            "mean_score": 30.4,
+            "angle_min": 147.5,
+            "angle_max": 178.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 215,
+            "down_ratio": 0.456,
+            "event_times_s": [
+              2.21,
+              4.42,
+              6.83,
+              9.17,
+              11.58,
+              13.75,
+              16.12,
+              18.58
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 147.5,
+            "angle_max": 178.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 8,
+            "segments": 9,
+            "valid_reps": 9,
+            "mean_score": 30.4,
+            "angle_min": 147.5,
+            "angle_max": 178.0,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 215,
+            "down_ratio": 0.456,
+            "event_times_s": [
+              2.21,
+              4.42,
+              6.83,
+              9.17,
+              11.58,
+              13.75,
+              16.12,
+              18.58
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "自适应阈值下 pushup 配置误计 8 次",
+        "自适应阈值下 pullup 配置误计 8 次"
+      ],
+      "notes": "户外开合跳（慢动作）；固定阈值三套配置 0 次；自适应阈值下俯卧撑/引体各误计 8 次（双臂上举使肘角反复越过阈值）。只适合固定阈值负样本演示。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 24.0,
+      "reported_frames": 471,
+      "duration_s": 19.58,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 8,
+        "pullup": 8
+      },
+      "seconds": 12.4
+    },
+    {
+      "file": "other/other_02_man_jumping_jacks_outdoor.mp4",
+      "category": "other",
+      "title": "Jumping jacks",
+      "platform": "Coverr",
+      "page_url": "https://coverr.co/videos/jumping-jacks-ts0zfkd0xk",
+      "author": "Coverr（发布方，页面未署个人作者）",
+      "license": "Coverr License",
+      "expected_action": "none",
+      "recommended": false,
+      "decoded": 420,
+      "decode_ok": true,
+      "det_frames": 420,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 420,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 35.0,
+      "used_vis_mean": 0.99,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 160.8,
+            "angle_max": 179.6,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 160.8,
+            "angle_max": 179.6,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 146.2,
+            "angle_max": 178.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 6,
+            "segments": 7,
+            "valid_reps": 7,
+            "mean_score": 34.3,
+            "angle_min": 146.2,
+            "angle_max": 178.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 135,
+            "down_ratio": 0.321,
+            "event_times_s": [
+              2.08,
+              4.67,
+              9.62,
+              12.04,
+              14.67,
+              17.0
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 146.2,
+            "angle_max": 178.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 5,
+            "segments": 7,
+            "valid_reps": 7,
+            "mean_score": 34.3,
+            "angle_min": 146.2,
+            "angle_max": 178.6,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 135,
+            "down_ratio": 0.321,
+            "event_times_s": [
+              2.08,
+              4.67,
+              12.04,
+              14.67,
+              17.0
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "自适应阈值下 pushup 配置误计 6 次",
+        "自适应阈值下 pullup 配置误计 5 次"
+      ],
+      "notes": "户外开合跳；固定阈值三套配置 0 次；自适应阈值下俯卧撑 6 次、引体 5 次。与 other_01 人物/场景可能重复。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 24.0,
+      "reported_frames": 420,
+      "duration_s": 17.46,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 6,
+        "pullup": 5
+      },
+      "seconds": 11.2
+    },
+    {
+      "file": "other/other_03_elderly_man_jumping_jacks.mp4",
+      "category": "other",
+      "title": "Elderly Man Doing Jumping Jacks Outside",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/elderly-man-doing-jumping-jacks-outside-7299359/",
+      "author": "Pexels 页面未显示作者名",
+      "license": "Pexels License",
+      "expected_action": "none",
+      "recommended": true,
+      "decoded": 312,
+      "decode_ok": true,
+      "det_frames": 312,
+      "det_rate_pct": 100.0,
+      "skeleton_frames": 312,
+      "skeleton_frame_rate_pct": 100.0,
+      "mean_edges": 35.0,
+      "used_vis_mean": 0.99,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 167.8,
+            "angle_max": 179.4,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 167.8,
+            "angle_max": 179.4,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 21.8,
+            "angle_min": 109.9,
+            "angle_max": 176.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 9,
+            "down_ratio": 0.029,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 10,
+            "segments": 10,
+            "valid_reps": 10,
+            "mean_score": 38.5,
+            "angle_min": 109.9,
+            "angle_max": 176.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 194,
+            "down_ratio": 0.622,
+            "event_times_s": [
+              0.33,
+              1.27,
+              2.27,
+              3.3,
+              4.33,
+              5.37,
+              6.43,
+              7.47,
+              8.5,
+              9.53
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 21.9,
+            "angle_min": 109.9,
+            "angle_max": 176.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 11,
+            "down_ratio": 0.035,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 10,
+            "segments": 10,
+            "valid_reps": 10,
+            "mean_score": 38.5,
+            "angle_min": 109.9,
+            "angle_max": 176.9,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 194,
+            "down_ratio": 0.622,
+            "event_times_s": [
+              0.33,
+              1.27,
+              2.27,
+              3.3,
+              4.33,
+              5.37,
+              6.43,
+              7.47,
+              8.5,
+              9.53
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "自适应阈值下 pushup 配置误计 10 次",
+        "自适应阈值下 pullup 配置误计 10 次"
+      ],
+      "notes": "户外老年男性开合跳（竖屏）；固定阈值三套配置 0 次；自适应阈值下俯卧撑/引体各误计 10 次。人物与场景和 other_01/02 明显不同；只适合固定阈值负样本演示。",
+      "library_width": 720,
+      "library_height": 1280,
+      "fps": 30.0,
+      "reported_frames": 312,
+      "duration_s": 10.37,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 10,
+        "pullup": 10
+      },
+      "seconds": 8.5
+    },
+    {
+      "file": "no_person/empty_01_gym_bright_vertical.mp4",
+      "category": "no_person",
+      "title": "Indoor Gym",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/indoor-gym-5747991/",
+      "author": "Natasha Filippovskaya",
+      "license": "Pexels License",
+      "expected_action": "none",
+      "recommended": true,
+      "decoded": 208,
+      "decode_ok": true,
+      "det_frames": 5,
+      "det_rate_pct": 2.4,
+      "skeleton_frames": 5,
+      "skeleton_frame_rate_pct": 2.4,
+      "mean_edges": 30.4,
+      "used_vis_mean": 0.8,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 154.3,
+            "angle_max": 173.0,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 154.3,
+            "angle_max": 173.0,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 142.4,
+            "angle_max": 177.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 32.0,
+            "angle_min": 142.4,
+            "angle_max": 177.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 29,
+            "down_ratio": 0.139,
+            "event_times_s": [
+              5.97
+            ]
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": 142.4,
+            "angle_max": 177.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 1,
+            "segments": 1,
+            "valid_reps": 1,
+            "mean_score": 32.0,
+            "angle_min": 142.4,
+            "angle_max": 177.3,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 29,
+            "down_ratio": 0.139,
+            "event_times_s": [
+              5.97
+            ]
+          }
+        }
+      },
+      "status": "warn",
+      "issues": [
+        "自适应阈值下 pushup 配置误计 1 次",
+        "自适应阈值下 pullup 配置误计 1 次"
+      ],
+      "notes": "空健身房竖屏 7 s。画面确认无人；全段计数 0（固定/自适应三配置均 0）；但 MediaPipe 在 1/208 帧仍误检出骨架（0.5%），说明空镜也可能出现瞬时误检。",
+      "library_width": 720,
+      "library_height": 1280,
+      "fps": 30.0,
+      "reported_frames": 208,
+      "duration_s": 6.9,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 1,
+        "pullup": 1
+      },
+      "seconds": 5.0
+    },
+    {
+      "file": "no_person/empty_02_treadmill_row_vertical.mp4",
+      "category": "no_person",
+      "title": "Empty Modern Gym with Row of Treadmills",
+      "platform": "Pexels",
+      "page_url": "https://www.pexels.com/video/empty-modern-gym-with-row-of-treadmills-29532359/",
+      "author": "Clément Proust",
+      "license": "Pexels License",
+      "expected_action": "none",
+      "recommended": true,
+      "decoded": 87,
+      "decode_ok": true,
+      "det_frames": 0,
+      "det_rate_pct": 0.0,
+      "skeleton_frames": 0,
+      "skeleton_frame_rate_pct": 0.0,
+      "mean_edges": 0.0,
+      "used_vis_mean": 0.0,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "空跑步机排竖屏 3 s。画面确认无人；全段计数 0；2/87 帧误检骨架（2.3%）。片段很短，适合界面空态/切换测试。",
+      "library_width": 720,
+      "library_height": 1280,
+      "fps": 29.97,
+      "reported_frames": 87,
+      "duration_s": 2.87,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "seconds": 2.0
+    },
+    {
+      "file": "no_person/empty_03_basketball_court_outdoor.mp4",
+      "category": "no_person",
+      "title": "Empty basketball court",
+      "platform": "Coverr",
+      "page_url": "https://coverr.co/videos/empty-basketball-court-qudmowscyp",
+      "author": "Coverr（发布方，页面未署个人作者）",
+      "license": "Coverr License",
+      "expected_action": "none",
+      "recommended": false,
+      "decoded": 477,
+      "decode_ok": true,
+      "det_frames": 0,
+      "det_rate_pct": 0.0,
+      "skeleton_frames": 0,
+      "skeleton_frame_rate_pct": 0.0,
+      "mean_edges": 0.0,
+      "used_vis_mean": 0.0,
+      "actions": {
+        "squat": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "knee",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pushup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        },
+        "pullup": {
+          "fixed": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          },
+          "adaptive": {
+            "count": 0,
+            "segments": 0,
+            "valid_reps": 0,
+            "mean_score": null,
+            "angle_min": null,
+            "angle_max": null,
+            "primary_angle": "elbow",
+            "side": "left",
+            "down_frames": 0,
+            "down_ratio": 0.0,
+            "event_times_s": []
+          }
+        }
+      },
+      "status": "pass",
+      "issues": [],
+      "notes": "户外空篮球场，画面无人；全段计数 0；5/477 帧误检骨架（1.0%，集中在开头几帧篮架附近）。非健身房场景，仅作空场补充。",
+      "library_width": 1280,
+      "library_height": 720,
+      "fps": 25.0,
+      "reported_frames": 477,
+      "duration_s": 19.04,
+      "visible_edges_total": 35,
+      "primary_action": "none",
+      "fixed_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "adaptive_counts": {
+        "squat": 0,
+        "pushup": 0,
+        "pullup": 0
+      },
+      "seconds": 14.0
+    }
+  ]
+}

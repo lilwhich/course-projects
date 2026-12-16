@@ -1,0 +1,101 @@
+{
+  "exercise": "pushup",
+  "display_name": "俯卧撑",
+  "primary_angle": "elbow",
+  "visibility_threshold": 0.5,
+  "counter": {
+    "up_threshold": 140.0,
+    "down_threshold": 110.0,
+    "min_rep_interval_s": 0.5,
+    "min_low_dwell_s": 0.1,
+    "min_high_dwell_s": 0.1,
+    "count_on": "bottom",
+    "adaptive": {
+      "stand_percentile": 90.0,
+      "deepest_percentile": 2.0,
+      "down_fraction": 0.5,
+      "up_fraction": 0.25,
+      "min_range_deg": 20.0
+    }
+  },
+  "smoothing": {
+    "median_window": 5,
+    "sigma_window": 7,
+    "n_sigma": 2.0,
+    "ema_alpha": null
+  },
+  "quality": {
+    "weights": {
+      "depth": 0.35,
+      "bodyline": 0.25,
+      "symmetry": 0.25,
+      "rhythm": 0.15
+    },
+    "metrics": {
+      "depth": {
+        "label_zh": "撑起深度",
+        "kind": "primary",
+        "score_on": "absolute",
+        "columns": {
+          "min": "min_elbow_deg",
+          "stand": "stand_elbow_deg",
+          "rom": "elbow_rom_deg"
+        },
+        "anchors": {
+          "absolute": [50.0, 90.0],
+          "rom": [110.0, 60.0]
+        },
+        "valid_min": 35.0,
+        "stand_valid_min": 110.0,
+        "comment": "可信下界：俯卧撑底部肘角不会小于 35°（前臂已折叠到极限）；顶端撑直时肘角不会小于 110°。俯视机位下肘角在像平面内塌缩（实测真实约 90° 的动作测得 10°~12°），两条下界用于把这类失真判为不可测。"
+      },
+      "bodyline": {
+        "label_zh": "身体直线度",
+        "kind": "deviation",
+        "series": "body",
+        "reference": 180.0,
+        "column": "bodyline_deg",
+        "anchors": [10.0, 35.0],
+        "valid_max": 90.0,
+        "informative": {
+          "kind": "median_min",
+          "threshold": 4.0
+        }
+      },
+      "symmetry": {
+        "label_zh": "左右对称",
+        "kind": "sides",
+        "column": "symmetry_deg",
+        "anchors": [5.0, 25.0],
+        "valid_max": 60.0,
+        "informative": {
+          "kind": "share",
+          "threshold": 0.5
+        }
+      },
+      "rhythm": {
+        "label_zh": "动作节奏",
+        "kind": "timing",
+        "name": "rep_duration_s",
+        "column": "tempo_dev_s",
+        "band": [1.5, 4.0],
+        "anchors": [0.0, 3.0],
+        "informative": {
+          "kind": "median_min",
+          "threshold": 0.3
+        }
+      }
+    },
+    "stand_window_s": 0.5,
+    "stand_ref_percentile": 95.0,
+    "stand_tolerance_deg": 10.0,
+    "bottom_window_s": 0.15,
+    "min_rep_duration_s": 0.6,
+    "max_rep_duration_s": 15.0,
+    "grade_bands": [
+      [85.0, "good"],
+      [70.0, "fair"],
+      [55.0, "marginal"]
+    ]
+  }
+}

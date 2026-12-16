@@ -1,0 +1,3555 @@
+﻿健身动作识别与质量分析 —— 全部核心代码（单文件版）
+
+按调用依赖排列，顺序即阅读顺序：
+  pose_estimator → features → smoothing → counter → adaptive → quality → analysis
+其后是配置与支撑模块。
+
+每个文件的分隔线后标了文件名与行数。带注释的版本，注释讲三件事：
+这一步在干什么、为什么这么设计、不这么写会出什么问题。
+
+完整工程与运行方式见同目录的「00-先看我.txt」。
+
+
+==============================================================================
+pose_estimator.py    177 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  第 1 讲 · 感知层 —— pose_estimator.py
+#
+#  一句话：一帧图进去，33 个关键点出来。整个项目的输入边界就在这里。
+#
+#  这个文件只有 88 行，但它承担了一个架构职责：
+#      **把 MediaPipe 的 protobuf 结构挡在门外。**
+#
+#      上层（features、counter、quality）拿到的永远是 (33,4) 的 numpy 数组，
+#      不知道也不关心底层是 mp.solutions.pose 还是 Tasks API。
+#      所以将来换姿态估计库（比如换成 RTMPose），只要重写这一个文件，
+#      其余二十几个文件一行都不用改。这是「可替换性」最省事的一种做法。
+#
+#  33 个关键点是谁？常用的几个（编号是 MediaPipe 的固定定义）：
+#      0  鼻        11/12  左右肩      23/24  左右髋
+#      13/14 左右肘  15/16  左右腕      25/26  左右膝
+#      27/28 左右踝  29/30  左右脚跟    31/32  左右脚尖
+#      本项目用到的就是 肩、肘、腕、髋、膝、踝、脚尖 这几组。
+#
+#  读的顺序：__init__ → process()（核心三行）
+# ══════════════════════════════════════════════════════════════════════════
+
+"""33 点姿态估计封装。
+
+对外只暴露 (33, 4) 的 numpy 数组（x, y, z, visibility），隐藏
+mp.solutions 的 protobuf 结构——上层模块因此不依赖 mediapipe 的具体
+API 形态。若将来换成 Tasks API 或别的姿态估计库，只需替换本文件。
+
+坐标约定：x、y 为归一化图像坐标（0~1，y 向下），
+z 为相对深度（以髋部为基准的相对值，量纲与 x 近似），
+visibility 为可见度置信度（0~1）。
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+import mediapipe as mp
+
+
+class PoseEstimator:
+    """封装 mp.solutions.pose.Pose。
+
+    model_complexity: 0=lite, 1=full, 2=heavy。
+    本机 mediapipe 0.10.21 三档均可用，是「精度—速度」对比实验的变量。
+
+    ★ 注意版本：本项目锁定 mediapipe 0.10.21，用的是**旧版 solutions API**。
+      mediapipe 1.x 已经把 mediapipe.solutions 删掉了，
+      网上大量教程还在用 mp.solutions.pose，照抄到 1.x 上会直接 ImportError。
+      选旧版而不选新版，是因为教程与报错资料多得多——这是降风险的取舍，
+      代价是版本被锁死，不能随便升级。
+    """
+
+    NUM_LANDMARKS = 33
+
+    def __init__(
+        self,
+        model_complexity: int = 1,
+        smooth_landmarks: bool = True,
+        enable_segmentation: bool = False,
+        min_detection_confidence: float = 0.5,
+        min_tracking_confidence: float = 0.5,
+        static_image_mode: bool = False,
+    ) -> None:
+        """
+        model_complexity        0=lite / 1=full / 2=heavy。默认 full：
+                                本机实测 full 档约 23~25 ms/帧，够实时；lite 更快但关节点更飘
+        smooth_landmarks        MediaPipe 自带的时序平滑。注意它只在视频流模式下有意义，
+                                而且和本项目的两层平滑不冲突——这里是关键点层，后面是角度层
+        enable_segmentation     人体分割遮罩。本项目不用，开着会明显变慢
+        min_detection_confidence 检测阈值。调高更严格，可能漏检；0.5 是官方默认
+        min_tracking_confidence  跟踪阈值。用于帧间跟踪，同样 0.5 起步
+        static_image_mode       静态图模式。False 表示当视频流处理，
+                                会启用跟踪（更快更稳）；单张图片才设 True
+        """
+        self.model_complexity = model_complexity
+        self._pose = mp.solutions.pose.Pose(
+            static_image_mode=static_image_mode,
+            model_complexity=model_complexity,
+            smooth_landmarks=smooth_landmarks,
+            enable_segmentation=enable_segmentation,
+            min_detection_confidence=min_detection_confidence,
+            min_tracking_confidence=min_tracking_confidence,
+        )
+
+    @classmethod
+    def from_config(cls, config: dict) -> "PoseEstimator":
+        """从 configs/pose.json 构造。配置里没写的项走 __init__ 的默认值。"""
+        return cls(
+            model_complexity=int(config.get("model_complexity", 1)),
+            smooth_landmarks=bool(config.get("smooth_landmarks", True)),
+            enable_segmentation=bool(config.get("enable_segmentation", False)),
+            min_detection_confidence=float(config.get("min_detection_confidence", 0.5)),
+            min_tracking_confidence=float(config.get("min_tracking_confidence", 0.5)),
+        )
+
+    def process(self, frame_bgr: np.ndarray) -> np.ndarray | None:
+        """处理一帧 BGR 图像。
+
+        返回 (33, 4) float32 数组；未检出人体时返回 None。
+        注意：None 与「全零数组」含义不同——全零是检测到但坐标退化，
+        上层应分别处理，不可混用同一套判据。
+
+        ★ 这个方法只有三步，但第一步是必须的：
+          MediaPipe 要 RGB，OpenCV 读进来的是 BGR。不转就会把颜色通道搞反，
+          肤色与背景的对比关系变了，检测精度会明显下降——而且不会报错，
+          只会「感觉不太准」，属于最难查的一类问题。
+        """
+        # ① BGR → RGB。这是 OpenCV 与 MediaPipe 的约定差异，不是可选优化。
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+
+        # ② 标记为只读。MediaPipe 内部会把数组转成它自己的对象，
+        #    置只读可以避免它误改我们传进去的数据（也省一次复制）。
+        rgb.flags.writeable = False
+
+        results = self._pose.process(rgb)
+
+        # ③ 没检测到人：返回 None，而不是全零数组。
+        #    全零数组会被下游当作「人蹲到了 0°」，是最坏的一种错误。
+        if results.pose_landmarks is None:
+            return None
+
+        # ④ protobuf → numpy。这一步是「挡在门外」的具体实现：
+        #    上层只见到 (33,4) 的数组，见不到 mediapipe 的类型。
+        landmarks = results.pose_landmarks.landmark
+        out = np.zeros((self.NUM_LANDMARKS, 4), dtype=np.float32)
+        count = min(len(landmarks), self.NUM_LANDMARKS)   # 防御：不同版本点数可能不同
+        for i in range(count):
+            lm = landmarks[i]
+            out[i] = (lm.x, lm.y, lm.z, lm.visibility)
+        return out
+
+    def close(self) -> None:
+        """释放 MediaPipe 占用的资源。
+
+        不释放的后果：连续跑几十段视频时，每段都留一个实例，
+        内存会一路涨上去，最后在某一批中途崩掉。
+        """
+        if self._pose is not None:
+            self._pose.close()
+            self._pose = None
+
+    def __enter__(self) -> "PoseEstimator":
+        """支持 with 写法：with PoseEstimator() as est: ... 退出时自动 close。"""
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  这个文件的「为什么」速答
+#
+#  Q：为什么用 MediaPipe，不用 OpenPose / YOLO-Pose / RTMPose？
+#  A：三条理由，按权重排：
+#     1. CPU 上就能跑（本项目不要求显卡），OpenPose 基本要靠 GPU；
+#     2. 单帧 23~25 ms，实时够用；
+#     3. 安装简单、文档多，课程项目要的是能跑通、能解释，
+#        不是刷 SOTA。
+#     同时承认短板：GitHub 上做得最好的同类项目（Good-GYM 那一类）
+#     用的是 RTMPose + YOLOX 两段式，精度更高但部署重得多。
+#     这一条已经写进报告的「局限」里。
+#
+#  Q：model_complexity 为什么选 1 而不是 0 或 2？
+#  A：实测 0（lite）更快但抖动大，2（heavy）精度略好但慢一倍多。
+#     1 是「够准且够快」的折中，三档都做过对比。
+#
+#  Q：为什么要做这层封装，直接调 mediapipe 不行吗？
+#  A：直接调会让二十几个文件都依赖 mp 的类型。换库时全都要改。
+#     封装之后，依赖被收在一个 88 行的文件里——这是「可替换性」的成本最低写法。
+#
+#  Q：smooth_landmarks 开着，为什么还要自己再做平滑？
+#  A：MediaPipe 的平滑是**关键点坐标**上的，而且它的强度不可配。
+#     本项目要平滑的是**角度序列**，并且窗口大小要能按动作调。
+#     两层各管一样东西，不重复。
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+features.py    392 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  第 3 讲 · 关节角度 —— features.py
+#
+#  一句话：把 33 个散点变成「膝角」「肘角」「躯干倾角」这些有物理意义的数。
+#
+#  ★ 这个文件里有一件事必须能讲清楚，被追问的概率最高：
+#        归一化坐标不能直接算角度，必须先乘宽高还原像素。
+#    就在 to_pixel_coords() 那个函数里，只有四行。
+#
+#  读的顺序：
+#      ① to_pixel_coords()  归一化 → 像素（一切的前提）
+#      ② _angle_between()   两向量夹角（余弦定理）
+#      ③ angle_at()         三点夹角（顶点在中间那个点）
+#      ④ compute_angles()   单侧的膝/髋/踝/肘/身体直线度
+#      ⑤ valid_mask()       哪些帧的关键点可信
+#      ⑥ 后面几个           主测侧选择、左右融合、机位诊断
+#
+#  坐标约定（MediaPipe 的规定，必须记住）：
+#      x ∈ [0,1]  按图像**宽**归一化
+#      y ∈ [0,1]  按图像**高**归一化，且 y 向下为正（图像坐标的习惯）
+#      z          相对深度，以髋部为基准，量纲与 x 近似（本项目不用它算角度）
+#      visibility 可见度置信度 0~1
+# ══════════════════════════════════════════════════════════════════════════
+
+"""关节角度与姿态特征提取。
+
+铁律：归一化坐标不可直接算角度。
+mediapipe 的 x、y 分别按图像宽、高归一化（x∈[0,1] 对应宽，y∈[0,1] 对应高）。
+横屏与竖屏素材宽高比不同，同一姿态的归一化坐标尺度不同，直接代入夹角
+公式会随宽高比产生系统偏差。本模块统一在像素坐标下计算：x*width、y*height。
+
+无效帧约定：参与计算的关键点若可见度低于阈值、或坐标为 NaN，则该帧
+对应特征置 NaN。NaN 与 0 含义不同——0 表示坐标退化到图像原点，
+NaN 表示该帧不可用，上层必须区分。
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+import skeleton
+
+# ── 各角度的三点定义：(近端 A, 顶点, 远端 B) ─────────────────────────────
+# 夹角量的永远是**顶点**处的那个角。三个点的顺序里，中间那个是顶点。
+#
+# 以膝角为例：髋 - 膝 - 踝，顶点是膝。
+#   腿完全伸直 ≈ 180°；蹲到大腿水平 ≈ 90°；再往下可以到 40° 左右。
+#
+# 全部用 LEFT_* 常量写，是为了读起来清楚「这是哪个关节」。
+# 真正取左还是取右，由 side_indices() 按 MIRROR 表替换。
+KNEE = (skeleton.LEFT_HIP, skeleton.LEFT_KNEE, skeleton.LEFT_ANKLE)
+HIP = (skeleton.LEFT_SHOULDER, skeleton.LEFT_HIP, skeleton.LEFT_KNEE)
+ANKLE = (skeleton.LEFT_KNEE, skeleton.LEFT_ANKLE, skeleton.LEFT_FOOT_INDEX)
+ELBOW = (skeleton.LEFT_SHOULDER, skeleton.LEFT_ELBOW, skeleton.LEFT_WRIST)
+# 身体直线度：肩 - 髋 - 踝。
+# 趴姿（俯卧撑、平板支撑）下人体应成一条直线，该角理想值 180°；
+# 塌腰或撅臀都会让它变小。站立姿态下这个角没有意义。
+BODY = (skeleton.LEFT_SHOULDER, skeleton.LEFT_HIP, skeleton.LEFT_ANKLE)
+
+# ── 左右两侧索引镜像表 ───────────────────────────────────────────────────
+# MediaPipe 的 33 个点里，左侧一组（11~17 附近）、右侧一组（23~29 附近）对称分布。
+# 这里按「肩、肘、腕、髋、膝、踝、脚」的固定顺序列出来，
+# 之后就能用同一份逻辑处理左右两侧——只换投影表，不改算法。
+MIRROR = {
+    "left": (skeleton.LEFT_SHOULDER, skeleton.LEFT_ELBOW, skeleton.LEFT_WRIST,
+             skeleton.LEFT_HIP, skeleton.LEFT_KNEE, skeleton.LEFT_ANKLE,
+             skeleton.LEFT_FOOT_INDEX),
+    "right": (skeleton.RIGHT_SHOULDER, skeleton.RIGHT_ELBOW, skeleton.RIGHT_WRIST,
+              skeleton.RIGHT_HIP, skeleton.RIGHT_KNEE, skeleton.RIGHT_ANKLE,
+              skeleton.RIGHT_FOOT_INDEX),
+}
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ① 归一化 → 像素   ← 全项目第一条铁律，就这四行
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def to_pixel_coords(landmarks: np.ndarray, width: int, height: int) -> np.ndarray:
+    """(N,33,4) 归一化坐标 → (N,33,2) 像素坐标。
+
+    ★ 为什么必须做这一步？
+
+    mediapipe 的归一化是**分轴**的：x 除以图像宽，y 除以图像高。
+    于是同一个姿势（比如躯干与水平线成 45°）：
+        在 16:9 横屏里，x 方向被压缩得比 y 多；
+        在 9:16 竖屏里，x 方向反而被拉长。
+    两轴的尺度不一致，直接拿归一化坐标当平面坐标算夹角，
+    算出来的角度会随宽高比系统性地偏——不是随机噪声，是稳定偏。
+
+    实测：直接代入的逐帧失真中位 27.5°、最大 31.9°。
+    而深蹲阈值的可行区间只有 86.5°（50.2°~136.7°），
+    27.5° 的偏差足以让计数完全失效。
+
+    做法极简单：x 乘宽，y 乘高，还原成真实像素距离，两轴重新同尺度。
+
+    参数
+        landmarks (N,33,4)  第 0、1 列是 x、y；第 2 列 z、第 3 列 visibility 不要
+        width, height       视频的像素宽高
+    返回
+        (N,33,2) float64 的像素坐标
+    """
+    # 只取前两列（:2）——z 是相对深度，与 x、y 不同源，混进来会污染角度
+    pts = np.asarray(landmarks[..., :2], dtype=np.float64).copy()
+    pts[..., 0] *= float(width)     # x × 宽
+    pts[..., 1] *= float(height)    # y × 高
+    return pts
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ② 向量夹角
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def _angle_between(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """两向量夹角（度）。点积 + arccos，clamp 到 [-1,1] 防止浮点误差越界。
+
+    数学就是余弦定理的向量形式：
+        cos θ = (u · v) / (|u| · |v|)     θ = arccos(cos θ)
+
+    两个实现细节，都是必须的：
+        1. clip 到 [-1, 1]
+           浮点误差会让 cos 算出 1.0000000002，arccos 直接给 NaN。
+           一旦出现 NaN，这一帧就被判成「无效」，白白丢数据。
+        2. np.errstate 屏蔽除零警告
+           某一帧两个关键点重合时 |u| 或 |v| 为 0，会除以 0。
+           结果自然是 NaN（由后面的 clip 与 nan_to_num 兜住），
+           但 NumPy 会刷一屏 RuntimeWarning，影响控制台读数。
+
+    输入支持「批处理」：u、v 可以是 (N,2)，一次算完 N 帧，不用写循环。
+    """
+    nu = np.linalg.norm(u, axis=-1)          # 每个向量的长度
+    nv = np.linalg.norm(v, axis=-1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        cosine = np.sum(u * v, axis=-1) / (nu * nv)   # 点积 / 模长乘积
+    cosine = np.clip(cosine, -1.0, 1.0)      # 见上面第 1 条
+    return np.degrees(np.arccos(cosine))     # 弧度 → 度
+
+
+def angle_at(pts: np.ndarray, proximal: int, vertex: int, distal: int) -> np.ndarray:
+    """顶点为 vertex 的三点夹角，返回 (N,) 角度（度）。
+
+    三点夹角的做法：以顶点为起点，分别连向两端，得到两个向量，再求夹角。
+        u = 近端点 − 顶点
+        v = 远端点 − 顶点
+        θ = angle(u, v)
+
+    为什么要减顶点？
+        向量必须「同起点」才能谈夹角。把顶点平移到原点后，
+        两条边就成了从原点出发的两个向量，夹角才是我们要的那个内角。
+
+    参数
+        proximal  近端点的关键点编号
+        vertex    顶点（角度在这里量）
+        distal    远端点的关键点编号
+    """
+    return _angle_between(pts[:, proximal] - pts[:, vertex], pts[:, distal] - pts[:, vertex])
+
+
+def valid_mask(landmarks: np.ndarray, indices: tuple[int, ...], vis_min: float) -> np.ndarray:
+    """这些关键点在该帧是否全部可用（可见度达标且坐标有限）。
+
+    两个条件缺一不可：
+        visibility > vis_min   模型自己认为这个点看得见（默认阈值 0.5）
+        坐标有限（非 NaN）      上游确实给出了数值
+
+    为什么用 all() 而不是 any()？
+        算一个角度要三个点。只要有一个点不可信，整个角度就不可信。
+        宁可丢这一帧，也不要拿半个点凑一个角。
+
+    返回 (N,) 的布尔数组，True 表示可用。
+    """
+    visibility = landmarks[:, indices, 3]                       # 第 3 列是可见度
+    vis_ok = np.all(visibility > vis_min, axis=1)               # 三点全达标
+    coord_ok = np.all(np.isfinite(landmarks[:, indices, :2]), axis=(1, 2))  # 坐标非 NaN
+    return vis_ok & coord_ok
+
+
+def side_indices(side: str) -> dict[str, int]:
+    """把 MIRROR 那一行元组，变成带名字的字典。
+
+    只是为了让下面 compute_angles() 读起来是 idx["knee"] 而不是一个下标。
+    """
+    shoulder, elbow, wrist, hip, knee, ankle, foot = MIRROR[side]
+    return {
+        "shoulder": shoulder, "elbow": elbow, "wrist": wrist,
+        "hip": hip, "knee": knee, "ankle": ankle, "foot": foot,
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ③ 一个姿势，五个角度
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def compute_angles(landmarks: np.ndarray, width: int, height: int, side: str,
+                   vis_min: float = 0.5) -> dict[str, np.ndarray]:
+    """单侧的膝、髋、踝、肘角与身体直线度，返回各 (N,) 数组，无效帧为 NaN。
+
+    五个角的口径（顶点都在中间那个点）：
+
+        膝   hip - KNEE - ankle      深蹲的主测角。伸直≈180°，蹲到底 40~90°
+        髋   shoulder - HIP - knee   躯干与大腿的夹角
+        踝   knee - ANKLE - foot     踝关节背屈
+        肘   shoulder - ELBOW - wrist 俯卧撑与引体的主测角。伸直≈170°，撑到底约 90°
+        身   shoulder - HIP - ankle  身体直线度。趴姿理想 180°，塌腰变小
+
+    为什么是这五个？
+        三个动作的主测角都在里面：深蹲用膝、俯卧撑用肘、引体用肘。
+        多算两个（髋、踝）不贵——都是几次向量运算，一次全算出来，
+        换动作时不用改这个函数。
+
+    参数
+        side  "left" 或 "right"
+    """
+    pts = to_pixel_coords(landmarks, width, height)   # ★ 先还原像素，再算角
+    idx = side_indices(side)
+
+    def measure(prox: int, vertex: int, distal: int) -> np.ndarray:
+        """算一个角，并把不可信的帧置成 NaN。
+
+        这一层包装保证「算角度」与「判有效」永远成对出现，
+        不会出现某一处忘了判可见度、把垃圾值带进下游。
+        """
+        values = angle_at(pts, prox, vertex, distal)
+        mask = valid_mask(landmarks, (prox, vertex, distal), vis_min)
+        values[~mask] = np.nan
+        return values
+
+    return {
+        "knee": measure(idx["hip"], idx["knee"], idx["ankle"]),
+        "hip": measure(idx["shoulder"], idx["hip"], idx["knee"]),
+        "ankle": measure(idx["knee"], idx["ankle"], idx["foot"]),
+        "elbow": measure(idx["shoulder"], idx["elbow"], idx["wrist"]),
+        "body": measure(idx["shoulder"], idx["hip"], idx["ankle"]),
+    }
+
+
+def trunk_tilt_deg(landmarks: np.ndarray, width: int, height: int,
+                   vis_min: float = 0.5) -> np.ndarray:
+    """躯干相对竖直方向的倾角（度），带符号。
+
+    取肩中点到髋中点的向量，与竖直向上方向求角。
+    图像坐标 y 向下，故竖直向上为 (0,-1)。返回正值表示躯干向图像右侧倾。
+
+    为什么不用三点夹角而用「相对竖直」？
+        深蹲时躯干前倾是核心缺陷，要的是「偏离竖直多少度」，
+        而不是「肩髋膝三个点构成的夹角」——后者还混进了大腿角的影响。
+
+    为什么用 arctan2 而不是 arccos？
+        arctan2(dx, -dy) 一步给出带符号的角度，范围 (−180°, 180°]。
+        arccos 只能给 0~180°，分不出左倾还是右倾。
+
+    为什么取肩中点与髋中点、而不是单侧？
+        单侧会被左右不对称干扰。中线向量只反映躯干整体朝向，更稳。
+
+    正常范围：站直时接近 0°；深蹲到底前倾 20~40° 常见；
+    超过 90° 意味着躯干已经低于水平——那是估计失败，不是动作问题。
+    """
+    pts = to_pixel_coords(landmarks, width, height)
+
+    # 左右肩取平均、左右髋取平均 → 得到躯干中轴线
+    shoulder_mid = (pts[:, skeleton.LEFT_SHOULDER] + pts[:, skeleton.RIGHT_SHOULDER]) / 2.0
+    hip_mid = (pts[:, skeleton.LEFT_HIP] + pts[:, skeleton.RIGHT_HIP]) / 2.0
+    vec = shoulder_mid - hip_mid        # 由髋指向肩，即「躯干向上」的方向
+
+    # arctan2(x分量, 竖直向上分量)。y 向下，所以「向上」是 -vec_y。
+    tilt = np.degrees(np.arctan2(vec[:, 0], -vec[:, 1]))
+
+    # 四个点里任何一个不可信，这个角就不可信
+    mask = valid_mask(
+        landmarks,
+        (skeleton.LEFT_SHOULDER, skeleton.RIGHT_SHOULDER, skeleton.LEFT_HIP, skeleton.RIGHT_HIP),
+        vis_min,
+    )
+    tilt[~mask] = np.nan
+    return tilt
+
+
+def extract_features(landmarks: np.ndarray, width: int, height: int,
+                     vis_min: float = 0.5) -> dict[str, np.ndarray]:
+    """全部特征。键名同时用作 CSV 列名。
+
+    产出 11 条序列：
+        left_knee_deg / right_knee_deg / ……（左右各 5 个角）
+        trunk_tilt_deg
+
+    为什么两侧都算，而不是只算主测侧？
+        因为「主测侧」要等算完才知道哪边有效——先有数据才能选。
+        而且左右对称这一项指标，本来就需要两侧同时在手。
+    """
+    features: dict[str, np.ndarray] = {}
+    for side in ("left", "right"):
+        for name, series in compute_angles(landmarks, width, height, side, vis_min).items():
+            features[f"{side}_{name}_deg"] = series
+    features["trunk_tilt_deg"] = trunk_tilt_deg(landmarks, width, height, vis_min)
+    return features
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ④ 选主测侧、左右融合
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def pick_primary_side(features: dict[str, np.ndarray], angle: str = "knee") -> str:
+    """选择有效帧更多的一侧作为主测侧——侧面机位下远侧肢体常被遮挡。
+
+    判据很简单：哪一侧「非 NaN 的帧多」就用哪一侧。
+    自采深蹲段是纯侧面机位，左侧角度全程有效帧为 0，右侧才是可用的那侧。
+
+    为什么不用 visibility 加权平均之类的复杂规则？
+        因为这里的任务只是「挑一条能用的序列」，不是做融合。
+        有效帧计数最直接，也不会被个别高置信度的坏值带偏。
+    """
+    left = np.isfinite(features[f"left_{angle}_deg"]).sum()
+    right = np.isfinite(features[f"right_{angle}_deg"]).sum()
+    return "left" if left >= right else "right"
+
+
+def fuse_sides(primary: np.ndarray, secondary: np.ndarray) -> np.ndarray:
+    """融合两侧序列：主侧有效取主侧，主侧无效时用次侧补。
+
+    这是「补位」而不是「平均」。
+        取平均会把两侧的估计误差一起带进来，而且侧拍时次侧本来就不可靠。
+        只在主侧缺帧的地方用次侧顶上，能少丢一些帧，又不污染主侧。
+
+    NaN 判断用的是 ~np.isfinite，所以 NaN 和 inf 都会被当作「缺」。
+    """
+    out = np.array(primary, dtype=np.float64, copy=True)
+    gap = ~np.isfinite(out)             # 主侧缺失的位置
+    out[gap] = secondary[gap]           # 用次侧同位置的値补上
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ⑤ 机位朝向诊断（只作参考量，不参与判定）
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def body_plane_ratio(landmarks: np.ndarray, width: int, height: int,
+                     vis_min: float = 0.5) -> float:
+    """髋宽与躯干长之比，用于判定机位朝向（正面 / 侧面）。
+
+    正面机位下左右髋在像平面内横向展开，比值大；侧面机位下两髋沿光轴前后
+    排列、在像平面内近乎重合，比值小。躯干长取肩中点至髋中点的像素距离，
+    作分母以消除人与镜头的距离影响。逐帧计算后取中位数，避开个别帧的跳变。
+
+    返回 NaN 表示无有效帧。实测 12 段公开素材分布在 0.208~0.506，
+    与目视机位一致：比值 ≥ 0.40 的 3 段为正面，≤ 0.30 的 4 段为侧面。
+
+    ★ 重要：这个量只作诊断输出，**不参与任何判定**。
+      曾经想用它自动判断机位、自动切换评分口径，后来放弃了——
+      同一段素材里镜头会移动、机位会变，按整段取一个比值必然出错。
+      而且 mediapipe 的 z 不可靠，光靠 x、y 推不出真正的三维朝向。
+      所以现在评分只在「同一机位内」可比，跨机位不比较。
+    """
+    pts = to_pixel_coords(landmarks, width, height)
+    mask = valid_mask(
+        landmarks,
+        (skeleton.LEFT_SHOULDER, skeleton.RIGHT_SHOULDER,
+         skeleton.LEFT_HIP, skeleton.RIGHT_HIP),
+        vis_min,
+    )
+    if not mask.any():
+        return float("nan")
+
+    shoulder_mid = (pts[:, skeleton.LEFT_SHOULDER] + pts[:, skeleton.RIGHT_SHOULDER]) / 2.0
+    hip_mid = (pts[:, skeleton.LEFT_HIP] + pts[:, skeleton.RIGHT_HIP]) / 2.0
+    torso = np.linalg.norm(shoulder_mid - hip_mid, axis=-1)                 # 分母：躯干长
+    hip_width = np.abs(pts[:, skeleton.LEFT_HIP, 0] - pts[:, skeleton.RIGHT_HIP, 0])  # 分子：两髋横向距离
+
+    good = mask & (torso > 1e-6)        # 躯干长接近 0 时比值会爆掉，剔掉
+    if not good.any():
+        return float("nan")
+    return float(np.median(hip_width[good] / torso[good]))   # 取中位数抗跳变
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  这个文件的三个「为什么」速答
+#
+#  Q：为什么不用 mediapipe 自带的 world_landmarks（世界坐标）？
+#  A：世界坐标是模型反推的，量纲与真实性都不稳；本项目所有阈值都是
+#     在「视频帧的像素坐标」上标定的，用同一坐标系才能前后自洽。
+#
+#  Q：z 为什么不用？
+#  A：z 是相对深度，以髋部为基准，与 x、y 不同源。跨数据集时它的
+#     定义还会变（有的给零、有的不测），拿它算角度会引入不可控误差。
+#
+#  Q：角度算完为什么要置 NaN 而不是插值补上？
+#  A：插值会在动作最快的地方（关键点最不稳）编造数据。
+#     计数与分段都是 NaN 感知的，缺帧不影响判断，编造的数据却会。
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+smoothing.py    203 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  第 2 讲 · 平滑 —— smoothing.py
+#
+#  一句话：把「抖动」去掉，但不要把人真实的动作也一起抹平。
+#
+#  平滑分两层，这两层不能混为一谈，混了就会讲错：
+#
+#      第一层  角度层（本文件全部）—— 去掉逐帧估计的抖动与离群
+#              中值滤波（窗 5）→ 均值 + σ 截断（窗 7）
+#
+#      第二层  判定层（EMA，可选）—— 抑制状态在阈值附近反复翻转
+#              ema_alpha，默认关闭
+#
+#  为什么第一层是「中值 + 均值」两道，而不是直接平均？
+#      直接平均会把单帧尖峰的能量摊到整个窗口里，尖峰变成一片虚高。
+#      先用中值把尖峰直接删掉（中值对离群免疫），再平均，才干净。
+#
+#  为什么所有函数都要「NaN 感知」？
+#      未检出的帧是 NaN。如果当成 0 参与平均，会把角度整体拉低，
+#      于是「蹲得更深」——这是最坏的一类错误：它看起来像真的。
+#      所以 NaN 既不参与统计，也不污染相邻帧。
+#
+#  读的顺序：median_filter → mean_sigma_clip_filter → ema_filter → smooth_series
+# ══════════════════════════════════════════════════════════════════════════
+
+"""时序平滑。
+
+平滑分两层，不可混为一谈：
+  1. 关键点 / 角度层——去掉逐帧估计的抖动与离群。用滑窗中值 + 均值
+     （剔除偏离中位数超过 n 倍标准差的样本）。
+  2. 判定结果层——抑制状态在阈值附近的反复翻转。用指数移动平均（EMA）。
+
+所有函数均为 NaN 感知：未检出的帧不参与统计，也不把相邻帧的值污染。
+"""
+
+from __future__ import annotations
+
+import warnings
+
+import numpy as np
+
+
+def _check_window(window: int) -> None:
+    """窗口必须是「不小于 3 的奇数」。
+
+    为什么强制奇数？
+        奇数窗才有唯一中心，滤波后的值能对齐回原来的帧号。
+        偶数窗的中心落在两帧之间，要么偏移半帧，要么得自己定义对齐规则——
+        这两种都会让「帧号」这个全项目统一的锚点变得不可靠。
+
+    为什么不允许 1？
+        窗 1 等于不滤波，但会让人误以为「开了平滑」。宁可报错。
+    """
+    if window < 3 or window % 2 == 0:
+        raise ValueError(f"窗口须为不小于 3 的奇数，收到 {window}")
+
+
+def median_filter(values: np.ndarray, window: int = 5) -> np.ndarray:
+    """滑窗中值。窗口内全为 NaN 时输出 NaN。
+
+    为什么第一道用中值而不是均值？
+        中值对离群值完全免疫：窗里五个数 [170, 171, 168, 40, 172]，
+        中值是 170，那个 40（关键点突然跳错）被直接忽略。
+        同样的窗取均值会变成 144——一次误检就把整段拉低 26°。
+
+    边界处理用 np.pad(mode="edge")：把首尾值复制出去，
+    这样输出长度与输入一致，帧号不用做偏移。
+    （用 0 填充会在首尾造出假的大角度变化。）
+
+    实现用 sliding_window_view：不复制数据，只改视图，长视频也不吃内存。
+    """
+    _check_window(window)
+    values = np.asarray(values, dtype=np.float64)
+    if values.size == 0:
+        return values.copy()
+
+    half = window // 2
+    padded = np.pad(values, half, mode="edge")           # 边界复制
+    windows = np.lib.stride_tricks.sliding_window_view(padded, window)   # (N, window) 视图
+
+    with warnings.catch_warnings():
+        # 全 NaN 的窗会刷 "All-NaN slice encountered" 警告，结果本身是 NaN，无需提示
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmedian(windows, axis=-1)
+
+
+def mean_sigma_clip_filter(values: np.ndarray, window: int = 7, n_sigma: float = 2.0) -> np.ndarray:
+    """滑窗均值，剔除偏离窗口中位数超过 n_sigma 倍标准差的样本。
+
+    窗口内全为 NaN 时输出 NaN；样本数不足 2 时退化为中值。
+
+    这一道干什么？
+        中值滤波之后，残留的是「成片的抖动」而不是单点尖峰。
+        这一道用均值把成片抖动压下去，但先做一次 σ 截断，
+        把窗内仍然偏离的那一两个样本剔掉，再平均——否则均值还是会被带偏。
+
+    为什么截断的基准用「窗口中位数」而不是「窗口均值」？
+        均值本身会被离群值拉走，拿它当基准等于自己骗自己。
+        中位数是稳健的，先由它定中心，再按 σ 划范围。
+
+    这一步是逐点循环的（每帧一个小窗口），所以是全文件唯一有 for 的地方。
+    窗 7 时每帧只算 7 个数，实测在 200 帧的素材上耗时可以忽略。
+    """
+    _check_window(window)
+    values = np.asarray(values, dtype=np.float64)
+    if values.size == 0:
+        return values.copy()
+
+    half = window // 2
+    padded = np.pad(values, half, mode="edge")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, window)
+
+    out = np.full(values.shape, np.nan, dtype=np.float64)
+    for i, win in enumerate(windows):
+        good = win[np.isfinite(win)]          # 只取有效样本
+        if good.size == 0:
+            continue                          # 整窗无效 → 输出仍是 NaN
+        if good.size < 2:
+            out[i] = good[0]                  # 只有一个样本，没法算 σ，直接用它
+            continue
+
+        center = np.median(good)              # 稳健中心
+        spread = np.std(good)
+        if spread > 0:
+            good = good[np.abs(good - center) <= n_sigma * spread]   # σ 截断
+        out[i] = float(np.mean(good)) if good.size else float(center)
+    return out
+
+
+def ema_filter(values: np.ndarray, alpha: float = 0.35) -> np.ndarray:
+    """指数移动平均。alpha 越大跟随越快；NaN 帧保持上一有效值。
+
+    这是「第二层」平滑——作用在判定结果上，不是角度上。
+    默认不启用（配置里 ema_alpha: null）。
+
+    为什么默认关？
+        它有相位滞后：alpha 越小越平滑，也越晚跟上真实动作。
+        深蹲一次只有 2~3 秒，滞后 0.2 秒就可能让阈值穿越时刻整体后移，
+        反而把底部时刻估偏。中值 + 均值两道已经够用，所以默认不用它。
+
+    NaN 帧的处理很关键：保持上一有效值，而不是输出 NaN。
+        否则一段遮挡就会在曲线上开一个洞，后面的状态机要重新找状态。
+    """
+    if not 0.0 < alpha <= 1.0:
+        raise ValueError(f"alpha 须落在 (0,1]，收到 {alpha}")
+    values = np.asarray(values, dtype=np.float64)
+    out = np.full(values.shape, np.nan, dtype=np.float64)
+    previous = np.nan
+    for i, value in enumerate(values):
+        if not np.isfinite(value):
+            out[i] = previous                 # 遮挡帧：延续上一个值
+            continue
+        previous = value if not np.isfinite(previous) else alpha * value + (1.0 - alpha) * previous
+        out[i] = previous
+    return out
+
+
+def smooth_series(
+    values: np.ndarray,
+    median_window: int = 5,
+    sigma_window: int = 7,
+    n_sigma: float = 2.0,
+    ema_alpha: float | None = None,
+) -> np.ndarray:
+    """角度层平滑：中值去脉冲 → 均值去离群 →（可选）EMA 进一步抑制抖动。
+
+    这就是 analysis.analyse() 第 ③ 步调用的那个函数，参数全部来自
+    configs/<动作>.json 的 smoothing 段。三个动作目前用同一组参数。
+
+    ★ 为什么平滑必须放在计数之前？
+      计数判的是「有没有穿越阈值」。原始角度的逐帧抖动幅度常有 5~10°，
+      恰好等于迟滞区宽度，会让状态在阈值附近反复翻转。
+      平滑之后抖动被压到 2~3°，迟滞区才真正起作用。
+      阈值标定、计数、分段全部基于平滑后序列，这一点在项目里是硬规定。
+    """
+    out = median_filter(values, median_window)          # 第一道：去单帧尖峰
+    out = mean_sigma_clip_filter(out, sigma_window, n_sigma)   # 第二道：压成片抖动
+    if ema_alpha is not None:
+        out = ema_filter(out, ema_alpha)                # 可选第三道
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  这个文件的「为什么」速答
+#
+#  Q：为什么不直接用 scipy.signal.savgol_filter 或 butterworth？
+#  A：可以用，而且效果不差。选这两道手写滤波的原因是透明度：
+#     中值与 σ 截断每一步都能解释清楚「为什么这么设计」，
+#     而滤波器的截止频率是个说不清的量——老师问「为什么截止在这」很难答。
+#     另外本项目的诉求是「去尖峰 + 去离群」，不是频域整形，
+#     这两道正好对症。
+#
+#  Q：窗口为什么是 5 和 7，不是 11、21？
+#  A：窗口越大越平滑，但会抹掉真实的快速变化。
+#     深蹲一次 2~3 秒、30 fps，约 60~90 帧；窗 5 只覆盖 0.17 秒，
+#     对动作形状几乎没有影响，却能吃掉大部分单帧抖动。
+#     窗再大就会开始把「起跳式的快速起身」抹圆，底部时刻跟着偏。
+#
+#  Q：平滑会不会把「做得快」的人误判成「没做完」？
+#  A：会有一点。窗 5 中值在理想情况下会把极窄的谷底削浅几度。
+#     实测自采段最低膝角 55.8°，人工目视约 52~55°，差距在可接受范围。
+#     如果以后要研究「爆发式动作」，需要把窗调小重测，这一点写进局限。
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+counter.py    359 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  第 5 讲 · 计数 —— counter.py
+#
+#  一句话：一条角度曲线进来，出去「做了几次」以及每次发生在哪一帧。
+#
+#  核心是一个**双阈值迟滞状态机**。理解它只要抓住一个问题：
+#      为什么不能只用一个阈值？
+#
+#      角度在 110° 附近抖动时，单阈值会让状态反复翻转，
+#      一次深蹲被数成三次。解决办法是把「开始」和「结束」分成两个阈值：
+#
+#          角度跌破 down_threshold（110°） → 进入 DOWN
+#          角度回升超过 up_threshold（150°） → 回到 UP
+#
+#      两个阈值之间（110°~150°）叫**保持区**：落在里面什么都不做，状态不变。
+#      抖动被这片缓冲区吃掉，不会产生多余计数。
+#
+#  状态只有三个：
+#      UNKNOWN(0)  视频开头、或姿态丢失后尚未确定
+#      UP(1)       站立/撑直
+#      DOWN(2)     蹲底/撑底
+#
+#  读的顺序：
+#      ① 三个数据类      RepEvent / CounterResult（结果的形状）
+#      ② __init__        参数含义与合法性检查
+#      ③ run()           ★ 全部逻辑在这里，一个 for 循环
+# ══════════════════════════════════════════════════════════════════════════
+
+"""双阈值迟滞状态机计数。
+
+单阈值在数值附近必然抖动：角度在 110° 上下反复穿越会把一次深蹲数成多次。
+故进入与退出使用两个不同阈值，两阈值之间为保持区，状态不翻转：
+
+    角度跌破 down_threshold  → 进入「下蹲」状态（count_on="bottom" 时计一次）
+    角度回升超过 up_threshold → 回到「站起」状态（count_on="recover" 时计一次）
+
+两种计数口径：
+    bottom   在蹲到最低点时计数。蹲下必然要起，故对完整循环与「只蹲一半」
+             都能计数；若视频在某次下蹲中途结束，该次不计。
+    recover  在回到站起姿态时计数。语义上对应「完成一次」，视频末尾若停在
+             底部则不计。报告需写明所选口径。
+
+状态自 unknown 起步：首帧若已是蹲姿（角度低于 down_threshold），
+状态直接置为 down 而不计数——该次下蹲的开始未被观测到，不计为完整一次。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+# 三个状态常量。用整数而不是字符串，是为了能塞进 numpy 的 int8 数组——
+# 一段十分钟的视频有 18000 帧，状态序列要能省内存。
+STATE_UNKNOWN = 0
+STATE_UP = 1
+STATE_DOWN = 2
+STATE_NAMES = {STATE_UNKNOWN: "unknown", STATE_UP: "up", STATE_DOWN: "down"}
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ① 结果的形状
+# ══════════════════════════════════════════════════════════════════════════
+
+
+@dataclass(frozen=True)
+class RepEvent:
+    """一次计数事件。
+
+    index     帧号（0 起，与源帧号一致）
+    time_s    时刻（秒）
+    angle_deg 触发那一帧的角度值
+    trigger   触发方式：bottom / recover / 以及被驳回时的 xxx_dwell_rejected
+
+    注意：这里的时刻是「首次穿越阈值」的时刻，**不是真实底部时刻**。
+    真实底部由分段模块（quality.segment_reps）给出，两者会差零点几秒。
+    引用「底部时刻」时一律取分段结果，不要取这里。
+    """
+    index: int
+    time_s: float
+    angle_deg: float
+    trigger: str
+
+
+@dataclass
+class CounterResult:
+    """计数结果。
+
+    events    确认的事件（这才是「做了几次」）
+    states    逐帧状态序列 (N,)，供分段与绘图
+    rejected  被最短停留约束驳回的候选——只作诊断，不计入次数
+    """
+    events: list[RepEvent] = field(default_factory=list)
+    states: np.ndarray | None = None
+    count_on: str = "bottom"
+    rejected: list[RepEvent] = field(default_factory=list)
+    """被最短停留约束驳回的候选（供诊断，不计入 count）。"""
+
+    @property
+    def count(self) -> int:
+        """总次数。对外引用「做了几次」一律用这个值。"""
+        return len(self.events)
+
+    @property
+    def indices(self) -> list[int]:
+        return [e.index for e in self.events]
+
+    @property
+    def times(self) -> list[float]:
+        return [e.time_s for e in self.events]
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ② 计数器
+# ══════════════════════════════════════════════════════════════════════════
+
+
+class HysteresisCounter:
+    """双阈值迟滞状态机，可叠加最短停留约束。
+
+    最短停留约束（`min_low_dwell_s` / `min_high_dwell_s`）：
+        真实动作在低位（或高位）必然停留一段时间；起手、收手、脱杠、放下器械
+        这类动作会在单帧上短暂穿越阈值，形成伪事件。实测引体自采段脱杠瞬间的
+        伪低位只持续 0.00 s，而真实的 8 次均持续 0.53~0.70 s。
+        故要求穿越后连续保持在同一侧达到该时长才确认事件，否则驳回。
+
+    实现分两步，**只闸门事件，不改状态**——状态序列若变动，分段与质量评分
+    会一并漂移，故状态转移保持无条件：
+
+      1. 事件侧停留（look-ahead）：穿越当帧只登记候选，随后逐帧检查停留时长，
+         达标才算一次；未达标前反向穿越即驳回。事件时刻与角值仍取穿越那一帧。
+      2. 来源侧停留（即时可判）：一次真实的穿越，其**前一段相反方向的停留**
+         也必须够长。低位伪穿越（脱杠、放下器械）之前的高位段通常很长，故这一条
+         主要拦「单帧尖峰」——进入低位前若高位段过短，说明是抖出来的尖峰。
+
+    两项约束均取 0 时，行为与无约束版本逐位一致（已在合成序列上断言）。
+
+    ★ 这里最容易讲错的一点：
+      闸门**只拦事件，不改 `states`**。
+      如果为了「过滤噪声」把状态也改了，那么下游的分段起点、底部定位、
+      逐次评分全都会跟着漂——计数是准了，分数已经不对了。
+      所以状态转移无条件执行，闸门只管「这一次算不算数」。
+    """
+
+    def __init__(
+        self,
+        down_threshold: float,
+        up_threshold: float,
+        min_rep_interval_s: float = 0.5,
+        count_on: str = "bottom",
+        min_low_dwell_s: float = 0.0,
+        min_high_dwell_s: float = 0.0,
+    ) -> None:
+        """
+        down_threshold     进入下蹲的阈值（角度低于它算蹲下）
+        up_threshold       回到站起的阈值（角度高于它算站起）
+        min_rep_interval_s 两次计数之间的最小间隔，防抖动的最后一道保险
+        count_on           "bottom" 蹲底计 / "recover" 起身计
+        min_low_dwell_s    低位最短停留（秒）
+        min_high_dwell_s   高位最短停留（秒）
+        """
+        # 两个阈值必须满足 down < up，否则迟滞区不存在，退化成单阈值
+        if down_threshold >= up_threshold:
+            raise ValueError(
+                f"进入阈值须小于退出阈值（角度下降代表下蹲），"
+                f"收到 down={down_threshold} up={up_threshold}"
+            )
+        if count_on not in ("bottom", "recover"):
+            raise ValueError(f"count_on 只能是 bottom 或 recover，收到 {count_on}")
+
+        self.down_threshold = float(down_threshold)
+        self.up_threshold = float(up_threshold)
+        self.min_rep_interval_s = float(min_rep_interval_s)
+        self.count_on = count_on
+        self.min_low_dwell_s = float(min_low_dwell_s)
+        self.min_high_dwell_s = float(min_high_dwell_s)
+
+    @classmethod
+    def from_config(cls, config: dict) -> "HysteresisCounter":
+        """从 configs/<动作>.json 的 counter 段构造。
+
+        所有默认值都写在这里，配置里没写的字段就用默认——
+        这样加动作时只需写与默认不同的那几项。
+        """
+        return cls(
+            down_threshold=float(config.get("down_threshold", 110.0)),
+            up_threshold=float(config.get("up_threshold", 150.0)),
+            min_rep_interval_s=float(config.get("min_rep_interval_s", 0.5)),
+            count_on=str(config.get("count_on", "bottom")),
+            min_low_dwell_s=float(config.get("min_low_dwell_s", 0.0)),
+            min_high_dwell_s=float(config.get("min_high_dwell_s", 0.0)),
+        )
+
+    # ──────────────────────────────────────────────────────────────────
+    #  ③ 主循环 —— 全部逻辑
+    # ──────────────────────────────────────────────────────────────────
+
+    def run(self, values: np.ndarray, times: np.ndarray | None = None) -> CounterResult:
+        """对整条角度序列跑一遍状态机。
+
+        参数
+            values  (N,) 主测角序列，**必须是平滑后的**
+            times   (N,) 时间戳（秒）。停留阈值以秒为单位，缺了它会把帧号当秒
+
+        返回
+            CounterResult：events 是确认的次数，states 是逐帧状态
+        """
+        values = np.asarray(values, dtype=np.float64)
+
+        # ── 时间轴缺失的后果，必须显式告警 ────────────────────────────────
+        # 停留阈值单位是秒。若调用方不传 times，这里只能用帧号顶替。
+        # 30 fps 下 0.25 s 会缩成 0.25 帧 → 约束形同不存在，而且不报错。
+        # 这个坑真的踩过：阈值标定脚本漏传时间轴，结果「加了约束」和
+        # 「没加约束」跑出一样的数，排查了半天。
+        if times is None:
+            if self.min_low_dwell_s > 0 or self.min_high_dwell_s > 0:
+                import sys as _sys
+                print(f"[counter] 警告：已设最短停留阈值"
+                      f"（low={self.min_low_dwell_s}s, high={self.min_high_dwell_s}s）"
+                      f"但未传入时间轴，帧号将被当作秒，约束基本失效。",
+                      file=_sys.stderr)
+            times = np.arange(values.size, dtype=np.float64)
+        times = np.asarray(times, dtype=np.float64)
+
+        result = CounterResult(count_on=self.count_on)
+        result.states = np.full(values.size, STATE_UNKNOWN, dtype=np.int8)
+
+        state = STATE_UNKNOWN
+        last_rep_time = float("-inf")     # 上一次确认计数的时刻，用于节流
+        low_run_start: float | None = None    # 进入低位（DOWN）的时刻
+        high_run_start: float | None = None   # 进入高位（UP）的时刻
+
+        # 挂起的候选：(触发帧号, 触发时刻, 触发角值, 需停留时长, 'low'/'high')
+        # 「挂起」的意思是：先记下来，等看够了再决定算不算。
+        pending: tuple[int, float, float, float, str] | None = None
+
+        def confirm(pt: float, pi: int, pa: float) -> None:
+            """确认一次计数。带节流：两次之间必须隔够 min_rep_interval_s。
+
+            节流是最后一道保险。三重约束都过了的事件，如果离上一次太近
+            （比如 0.1 秒内连出两次），那一定还是抖动，丢掉。
+            """
+            nonlocal last_rep_time
+            if pt - last_rep_time >= self.min_rep_interval_s:
+                result.events.append(RepEvent(pi, pt, pa, self.count_on))
+                last_rep_time = pt
+
+        def run_len(start: float | None, now: float) -> float:
+            """从 start 到现在持续了多久。start 为 None（还没进过这一侧）视作无穷久。"""
+            return float("inf") if start is None else now - start
+
+        for i, value in enumerate(values):
+
+            # ── 姿态丢失帧：状态保持不变，也不推进候选判定 ────────────────
+            # 为什么「不推进」？
+            #   停留时长按墙钟累计（用的是 times），姿态丢失的这段真实时间照样流走。
+            #   所以这里只是不产生新判断，不是「暂停计时」。
+            if not np.isfinite(value):
+                result.states[i] = state
+                continue
+
+            now = float(times[i])
+            low = value < self.down_threshold     # 这一帧算不算在低位
+            high = value > self.up_threshold      # 这一帧算不算在高位
+            # 注意：两个都是 False 时就是落进保持区，什么都不做——迟滞的核心
+
+            # ── 第 1 步：先判定上一帧挂起的候选 ──────────────────────────
+            # 两种结局：
+            #   反向穿越了 → 说明刚才那次是短暂的伪穿越，驳回
+            #   停留够久了 → 确认算一次
+            if pending is not None:
+                pi, pt, pa, need, side = pending
+                maintained = (side == "low" and low) or (side == "high" and high)
+                if not maintained:
+                    result.rejected.append(RepEvent(pi, pt, pa, f"{side}_dwell_rejected"))
+                    pending = None
+                elif now - pt >= need:
+                    confirm(pt, pi, pa)
+                    pending = None
+
+            # ── 第 2 步：状态转移（无条件执行）────────────────────────────
+            # ★ 这里「无条件」是关键。哪怕这次事件后面会被闸门驳回，
+            #   状态也要照常翻转，因为分段与评分依赖的是 states。
+            if low and state != STATE_DOWN:
+                # 来源侧闸门：进入低位之前，刚结束的高位段必须够长。
+                # 若高位只停了一瞬就下来了，说明是抖出来的尖峰，不是真动作。
+                source_ok = (self.min_high_dwell_s <= 0
+                             or run_len(high_run_start, now) >= self.min_high_dwell_s)
+                # 只有在「从 UP 下来」时才可能计一次；
+                # 从 UNKNOWN 下来（视频开头就在蹲）不计——那次的起点没被看到。
+                if state == STATE_UP and self.count_on == "bottom" and source_ok:
+                    pending = (i, now, float(value), self.min_low_dwell_s, "low")
+                state = STATE_DOWN
+                low_run_start = now
+
+            elif high and state != STATE_UP:
+                # 对称的另一半：回到高位之前，低位必须停留够久。
+                source_ok = (self.min_low_dwell_s <= 0
+                             or run_len(low_run_start, now) >= self.min_low_dwell_s)
+                if state == STATE_DOWN and self.count_on == "recover" and source_ok:
+                    pending = (i, now, float(value), self.min_high_dwell_s, "high")
+                state = STATE_UP
+                high_run_start = now
+
+            # ── 第 3 步：本帧刚登记的候选，当场判一次 ────────────────────
+            # 目的是让 need=0（没设停留约束）时能立刻确认，
+            # 这样加不加约束、只要阈值都取 0，行为与旧版逐位一致。
+            if pending is not None:
+                pi, pt, pa, need, _side = pending
+                if now - pt >= need:
+                    confirm(pt, pi, pa)
+                    pending = None
+
+            result.states[i] = state
+
+        # ── 收尾：视频结束仍挂起的候选 ───────────────────────────────────
+        # 停留时长按墙钟算到最后时刻。够久就补确认，不够就驳回。
+        # 这样「最后半次没做完」不会被误算成一次。
+        if pending is not None:
+            pi, pt, pa, need, side = pending
+            if float(times[-1]) - pt >= need:
+                confirm(pt, pi, pa)
+            else:
+                result.rejected.append(RepEvent(pi, pt, pa, f"{side}_dwell_rejected"))
+
+        return result
+
+
+def count_reps(values: np.ndarray, times: np.ndarray | None = None, **kwargs) -> CounterResult:
+    """便捷入口：直接用关键字参数构造计数器并跑一遍。
+
+    脚本里做实验时用这个，省得写两行。正式链路（analysis.py）走 from_config。
+    """
+    return HysteresisCounter(**kwargs).run(values, times)
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  这个文件的「为什么」速答
+#
+#  Q：为什么阈值是 110° 和 150°，而不是 90° 和 180°？
+#  A：110° 是「蹲够深」的下限，150° 是「基本站直」的下限。
+#     两者之间留 40° 的保持区，是实测调出来的：区间太小会多计，
+#     太大则半蹲（最低只到 120°）会漏计。
+#     深蹲的 down 阈值可行区间实测是 50.2°~136.7°，110° 落在很宽的安全区里。
+#
+#  Q：为什么不在蹲底那一刻计数（找局部最小值）？
+#  A：找极值需要「向后看」，视频流里做不到，会引入延迟；
+#     而且极值点对噪声极敏感。双阈值跨越是因果判定，实时也能用。
+#
+#  Q：为什么有两套计数口径？
+#  A：「蹲到底算一次」与「站起来算一次」在语义上都对，但对「没做完的那一次」
+#     结论相反。报告必须写明用的是哪一套，否则同一个视频能得出两个次数。
+#     本项目三个动作都用 bottom。
+#
+#  Q：为什么分段数会比计数多？
+#  A：分段看的是状态序列里所有 down 区间（包括视频开头就在蹲的那一段）；
+#     计数器还要求「从 UP 下来」并且过两道时间闸门。
+#     所以对外一律引用计数器的数，不引用分段数。
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+adaptive.py    185 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  第 4 讲 · 自适应阈值 —— adaptive.py
+#
+#  一句话：不预设「蹲到多少度算蹲下」，而是从这一段视频自己的角度范围里算。
+#
+#  ★ 为什么需要这个文件？用两组实测数字回答：
+#
+#      反例一（固定阈值太高，浅蹲漏计）
+#          squats-vid-5 最低膝角 110.3°，只差 0.3° 没到 110° 阈值，
+#          该段计数为 **0**。人明明蹲了，程序一次没数到。
+#
+#      反例二（把阈值调低，浅蹲的多计了）
+#          阈值从 110° 提到 115°，12 段合计计数从 49 单调涨到 88。
+#          提升的那部分不是新数出来的真动作，是把噪声翻转切成了假动作。
+#
+#      两个反例说明：没有任何一个固定的绝对角度能同时适配深蹲与浅蹲。
+#      于是改成「按这一段的实际活动范围，按比例定阈值」。
+#
+#  公式（就三行，但每一行都有理由）：
+#
+#      stand   = 90 分位       站立姿态占录制时间的大部分
+#      deepest = 2 分位        取分位不取最小值，避开单帧离群
+#      range   = stand − deepest
+#      down    = stand − 0.5 × range
+#      up      = stand − 0.25 × range
+#
+#  读的顺序：就一个函数 suggest_thresholds()，九行。
+# ══════════════════════════════════════════════════════════════════════════
+
+"""个体自适应阈值。
+
+固定绝对阈值无法适配不同人的下蹲深度。实测证据（12 段公开深蹲素材）：
+    · squats-vid-5 最低膝角 110.3°，仅差 0.3° 未过 110° 阈值，计数为 0；
+    · 阈值提到 115° 后 12 段全部有计数，但合计计数从 49 单调升到 88，
+      浅蹲被多计——阈值每降一档就多切出一批噪声翻转。
+
+自适应做法：不预设绝对角度，先从序列自身估计站立姿态与活动范围，
+再按比例定阈值。
+
+    stand   取高分位（默认 90 分位）。录制中站立姿态占多数时间。
+    deepest 取低分位（默认 2 分位）。取分位而非最小值，避开单帧离群。
+    range   = stand − deepest
+    down    = stand − down_fraction × range
+    up      = stand − up_fraction  × range
+
+实测该式在深蹲素材上复现了人工标定的阈值：vid-1（站立 177°、最低 41°、
+范围 136°）给出 down 109° / up 143°，与人工的 110° / 150° 相差 1° 与 7°。
+在浅蹲素材 vid-5（站立 177°、最低 110°）上给出 down 143° / up 160°，
+使该段由 0 次变为有计数。
+
+范围过小时（range < min_range_deg）判定为「本段没有成规模的动作」，
+返回 None——避免在纯站立素材上把姿态噪声切成一堆假动作。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+# 五个参数的默认值。与 configs/<动作>.json 的 counter.adaptive 段一一对应，
+# 配置文件里改哪一项，这里就覆盖哪一项。
+DEFAULT_ADAPTIVE_CONFIG: dict = {
+    "stand_percentile": 90.0,     # 站立位取 90 分位
+    "deepest_percentile": 2.0,    # 最低点取 2 分位
+    "down_fraction": 0.5,         # 进入阈值：从站立位往下走 50% 行程
+    "up_fraction": 0.25,          # 退出阈值：往下走 25% 行程
+    "min_range_deg": 20.0,        # 活动范围小于 20° 视为没有成规模动作
+}
+
+
+@dataclass(frozen=True)
+class AdaptiveThresholds:
+    """一次自适应估计的完整结果。
+
+    除了两个阈值，还把 stand / deepest / range 一起带出来——
+    出报告和排查问题时，最需要看的恰恰是这三个中间量：
+    站立位估得对不对、活动范围够不够、阈值落在什么位置。
+    """
+    stand_deg: float
+    deepest_deg: float
+    range_deg: float
+    down_threshold: float
+    up_threshold: float
+
+    def as_row(self) -> dict:
+        """转成一行字典，方便写进 CSV。保留一位小数，便于人工核对。"""
+        return {
+            "stand_deg": round(self.stand_deg, 1),
+            "deepest_deg": round(self.deepest_deg, 1),
+            "range_deg": round(self.range_deg, 1),
+            "down": round(self.down_threshold, 1),
+            "up": round(self.up_threshold, 1),
+        }
+
+
+def suggest_thresholds(
+    values: np.ndarray,
+    stand_percentile: float = 90.0,
+    deepest_percentile: float = 2.0,
+    down_fraction: float = 0.5,
+    up_fraction: float = 0.25,
+    min_range_deg: float = 20.0,
+) -> AdaptiveThresholds | None:
+    """由序列自身估计阈值。有效样本不足或活动范围过小时返回 None。
+
+    参数
+        values  主测角序列，**必须是平滑后的**——用原始值会把单帧尖峰
+                当成「蹲得更深」，把 deepest 拉低、range 拉大，阈值随之失真
+
+    返回 None 的两种情况，含义不同但处理相同（都退回固定阈值）：
+        有效样本 < 10 帧      视频太短，估不出来
+        range < min_range_deg  这段根本没做动作，不能凭空切出动作来
+    """
+    values = np.asarray(values, dtype=np.float64)
+    good = values[np.isfinite(values)]        # 只统计有效帧
+    if good.size < 10:
+        return None
+
+    # ── 站立位：取高分位，不取最大值 ──────────────────────────────────
+    # 录制时站立占多数时间，所以高分位能稳定落到「站直」的位置。
+    # 取最大值会被个别帧的过冲顶高，站直 175° 可能被估成 182°。
+    stand = float(np.percentile(good, stand_percentile))
+
+    # ── 最低点：取低分位，不取最小值 ──────────────────────────────────
+    # 同理，最小值可能是单帧的估计错误。2 分位既接近最低，又抗离群。
+    deepest = float(np.percentile(good, deepest_percentile))
+
+    span = stand - deepest
+    # 活动范围太小 → 这段没在动。硬算会得到一对很接近的阈值，
+    # 于是姿态噪声在阈值附近来回穿越，切出一堆假动作。
+    if not np.isfinite(span) or span < float(min_range_deg):
+        return None
+
+    # ── 两个阈值按行程比例定 ──────────────────────────────────────────
+    # down 走 50%：蹲到大腿大致水平的位置，对应「确实蹲下去了」
+    # up   走 25%：只要从底部起来一点就算起身，避免半蹲卡在 DOWN 状态出不来
+    down = stand - float(down_fraction) * span
+    up = stand - float(up_fraction) * span
+
+    # 迟滞要求 down < up。若有人把两个比例配反了，这里兜一下底，
+    # 用默认比例重算，而不是抛异常——因为这是配置笔误，不该让整段分析失败。
+    if down >= up:
+        down = stand - 0.5 * span
+        up = stand - 0.25 * span
+    return AdaptiveThresholds(stand, deepest, span, down, up)
+
+
+def suggest_from_config(values: np.ndarray, config: dict | None) -> AdaptiveThresholds | None:
+    """按配置字典求阈值；键名对应 configs/<动作>.json 的 counter.adaptive 段。
+
+    先铺一份默认值，再用配置覆盖——所以配置文件里只需写与默认不同的项。
+    """
+    cfg = dict(DEFAULT_ADAPTIVE_CONFIG)
+    cfg.update(config or {})
+    return suggest_thresholds(
+        values,
+        stand_percentile=float(cfg["stand_percentile"]),
+        deepest_percentile=float(cfg["deepest_percentile"]),
+        down_fraction=float(cfg["down_fraction"]),
+        up_fraction=float(cfg["up_fraction"]),
+        min_range_deg=float(cfg["min_range_deg"]),
+    )
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  这个文件的「为什么」速答
+#
+#  Q：为什么分位数取 90 和 2，不是 95 和 5？
+#  A：90 分位：假设站立时间占约三成以上，90 分位能稳定落在站立平台上。
+#     2 分位：一段里真正的底部只占很少帧，取 2 分位而不是 5 分位，
+#     是为了让 range 尽量接近真实行程，否则阈值会被压得偏高、浅蹲仍漏计。
+#     两个数都是在 12 段素材上扫出来的，不是拍的。
+#
+#  Q：为什么 down 取 50%、up 取 25%？
+#  A：50% 行程大致对应大腿水平——这是深蹲「合格深度」的通行判据。
+#     up 放低到 25%，是因为起身时角度回升很快，
+#     阈值定太高会让状态迟迟回不到 UP，下一次动作数不到。
+#
+#  Q：自适应一定比固定阈值好吗？
+#  A：不是。它在「同一段内的深浅差异」上更好，但也有代价：
+#     它假设这段素材里动作是主要活动，若素材夹杂大量其他动作（比如走动），
+#     估计会偏。所以界面上保留开关，两种口径都跑得出来，
+#     报告里两种结果都列。
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+quality.py    920 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  第 7 讲 · 分段与评分 —— quality.py
+#
+#  一句话：把「做了几次」的每一段单独切出来，给每一次打分、定等级。
+#
+#  这个文件是全项目最长的（七百多行），但真正要讲透的只有四件事：
+#
+#      ① 怎么切出「一次动作」          → segment_reps()
+#      ② 每个指标怎么变成 0~100 分      → _score_linear() 线性映射
+#      ③ 哪些指标不该计分              → decide_informative()
+#      ④ 总分怎么算、不可测怎么办        → _finalize_score()
+#
+#  四类指标（由配置声明，代码里没有动作判断）：
+#      primary    主测指标，必测。深蹲的「下蹲深度」就属这类。
+#                 它不可测时，这一次动作整体不参与统计——因为底部定位本身不可信。
+#      deviation  偏离型：某个角偏离理想值多少（躯干前倾偏离 0°、身体直线度偏离 180°）
+#      sides      左右对称：两侧主测角的差
+#      timing     节奏：一次动作用了多久
+#
+#  两个必须一起讲的规则：
+#
+#      「无信息量不计分」
+#          某项在所有次上几乎恒定 → 剔除，权重在剩余项上重新归一化。
+#          否则它给每次打同一个分，白白把总分抬高。
+#          局限：它只能发现「测不出差异」，发现不了「测出的值是错的」。
+#
+#      「置空而非置零」
+#          主测项越出可信区间 → 值与分数一并置空。
+#          置零等于给满分 0 分？不，置零在加权时等于「这一项不扣分」，
+#          等于白送分。所以必须置空。
+#
+#  读的顺序：RepSegment → segment_reps → 打分函数 → analyze_reps
+# ══════════════════════════════════════════════════════════════════════════
+"""单次动作的质量评估（配置驱动的指标引擎）。
+
+模块本身不绑定任何动作。指标由动作配置文件（`configs/<动作>.json` 的
+`quality.metrics` 段）声明，引擎按声明取值、打分、加权。
+
+输入是阶段三的产物：平滑后的主测角序列 + 双阈值状态机的状态序列，
+外加用于评测的辅助角度序列。输出是「每一次动作」的分解指标与加权评分。
+
+分段原则：以状态序列里 `down` 的连续区间为锚。每次动作必然形成一段
+连续的低角度区间，区间内角度最小处是底部。区间的两侧是 `up` 状态，
+在两侧各自的 `up` 区间内取角度最大处，即该次动作前后的**顶端姿态**
+（深蹲为站立顶点，俯卧撑为撑直顶点）。
+于是一次动作的三个时刻是：顶端 start → 底部 bottom → 顶端 end。
+
+不把「角度刚跌破下蹲阈值」那一帧当作动作起点，理由：该帧人已经在
+下降途中，角度已接近阈值，用它作顶端参考会系统性偏低。实测合成序列
+（170° 顶端收到 90°）里，用阈值穿越帧得到的顶端参考是 141°，
+用顶端顶点得到的是 170°。
+
+分段只依赖 states，与计数口径（bottom / recover）和计数节流无关，
+因此同一段视频的分解结果不随口径切换而改变。
+
+指标口径（名称由配置声明，此处给出语义）
+    <min>    底部最小角。语义随动作变化：深蹲为膝角（越小蹲得越深），
+             俯卧撑为肘角（越小撑得越低）。
+    <rom>    顶端参考角减底部最小角，即本次动作的活动幅度。
+             个体自适应口径——同一绝对角度，肢体长度与柔韧不同的人
+             实际幅度不同，差值不受此影响。
+    <dev>    姿态偏离参考值的幅度，恒为「越小越好」。
+             深蹲取躯干偏离竖直（参考 0°）；
+             俯卧撑取身体偏离直线（参考 180°，塌腰与撅臀都会使其减小）。
+    <sym>    底部左右同名关节角之差。
+    <tempo>  单次动作时长偏离约定节奏带的距离。
+
+指标的适用条件（重要）
+    单目单机位下，某些指标彼此互斥，实测 12 段深蹲素材：
+      · 侧面机位——偏离竖直的分量落在像平面内，躯干前倾可测；
+        但远侧髋、膝被近侧遮挡，左右差不可测。
+      · 正面机位——左右两侧对称展开，左右差可测；
+        但躯干前倾只沿光轴方向发生，在像平面内几乎为零。
+    正面机位片段躯干前倾仅 0.1°~3.3°，侧面机位片段为 14°~49°，
+    其中 2 段左右差完全不可用。
+
+    曾尝试用关键点几何自动判定机位（髋宽/躯干长），**失败**，原因有三：
+      1. 部分素材在同一段视频内切换机位。vid-3 在 25 s 处为纯侧面，
+         在 40 s 处为正面；vid-7 同样。按整段取中位数得到的机位标签无意义。
+      2. 比值分母用躯干长，而深蹲到底时躯干前倾使其在像平面内缩短，
+         比值被抬高，实测同一段内该比值在 0.04~0.80 之间跳变。
+      3. mediapipe 的 z 分量不可用于此判据：纯侧视角下左右髋的 z 差仅 0.009，
+         与 x 差 0.053 相比不占优。
+
+    故不按机位自动剔除指标，改用一条不依赖机位推断的规则：
+    **某项在所有次上的取值若接近恒定，则它对区分各次动作没有信息量，
+    不计入加权和，权重在剩余项上重新归一化。**
+    主测指标（深度）恒计分；其余项在配置里各自声明判据。
+    这样正面机位片段不会因躯干恒为 0° 而白拿满分。
+
+评分：每项线性映射到 0~100，锚点（满分值、零分值）写在配置里，
+不在代码内硬编码。加权求和，权重同样来自配置。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import counter as counter_module
+
+# 参数默认值。动作配置文件里的 "quality" 段按同名键覆盖（深层合并）。
+# ══════════════════════════════════════════════════════════════════════════
+#  默认配置表
+#
+#  这是「没有配置文件时」的兜底值。三个动作的 configs/*.json 都只写
+#  与这里不同的项——但要注意：metrics 与 weights 两段是**整体替换**，
+#  不是合并。这一点在 config.py 的注释里也写了，是本项目最容易踩的坑。
+#
+#  为什么权重是 0.4 / 0.3 / 0.3？
+#      深度是本项目的核心诉求（蹲没蹲够），给最高；
+#      姿态与对称各占三成，属于「同等重要的附加检查」。
+#      这组数是按「训练上哪个问题更致命」定的，不是拟合出来的。
+#
+#  grade_bands 的四个等级：
+#      85 分以上「优」、70 以上「良」、55 以上「及格」，以下「待改进」。
+#      门槛是按实测分数分布划的——自采深蹲段 98.5 落在优，
+#      公开素材里动作变形的段会落进 60~75 区间。
+# ══════════════════════════════════════════════════════════════════════════
+DEFAULT_QUALITY_CONFIG: dict = {
+    # 指标权重。键须与 metrics 中的键一致，缺省按 0 处理。
+    "weights": {"depth": 0.4, "trunk": 0.3, "symmetry": 0.3},
+    # 指标声明。顺序即输出列顺序，故配置文件里应保持稳定书写顺序。
+    "metrics": {
+        # 主测指标：恒计分，其余项均为可选
+        "depth": {
+            "label_zh": "下蹲深度",
+            "kind": "primary",
+            "score_on": "absolute",  # absolute 用 min 值，rom 用幅度值
+            "columns": {"min": "min_knee_deg", "stand": "stand_knee_deg",
+                        "rom": "knee_rom_deg"},
+            "anchors": {"absolute": [60.0, 110.0], "rom": [100.0, 50.0]},
+        },
+        "trunk": {
+            "label_zh": "躯干前倾",
+            "kind": "deviation",
+            "series": "trunk_tilt",   # 取自 analyze_reps 的 aux 参数
+            "reference": 0.0,         # 偏离该值即为缺陷
+            "column": "trunk_lean_deg",
+            "anchors": [40.0, 75.0],
+            # 解剖学可信上限：深蹲到底时躯干不会弯过水平（90°）。
+            # 超出即判为关键点估计失败，该项置空而不参与评分——
+            # 置零等于给满分。实测素材中曾出现 147° 的失败值。
+            "valid_max": 90.0,
+            "informative": {"kind": "median_min", "threshold": 8.0},
+        },
+        "symmetry": {
+            "label_zh": "左右对称",
+            "kind": "sides",
+            "column": "symmetry_deg",
+            "anchors": [5.0, 25.0],
+            "valid_max": 60.0,        # 左右膝角差不会超过 60°
+            "informative": {"kind": "share", "threshold": 0.5},
+        },
+    },
+    "stand_window_s": 0.5,     # 取顶端参考角的时间窗（以顶端顶点为中心）
+    "stand_ref_percentile": 95.0,  # 窗口内稳健峰值分位
+    "stand_tolerance_deg": 10.0,   # 峰值下方该容差内的样本视为顶端平台
+    "bottom_window_s": 0.15,   # 取底部指标的时间窗（底部前后各取一侧）
+    "min_rep_duration_s": 0.6,  # 短于此值的一次动作标为可疑，不计入汇总
+    "max_rep_duration_s": 15.0,  # 长于此值的一次动作标为可疑
+    # 等级门槛，从高到低；低于最后一档为 poor
+    "grade_bands": [[85.0, "good"], [70.0, "fair"], [55.0, "marginal"]],
+}
+
+# 等级代码 → 中文。界面与报告显示中文，数据表里存英文代码，
+# 这样后续改叫法不用动数据。
+GRADE_LABELS_ZH = {
+    "good": "优",
+    "fair": "良",
+    "marginal": "及格",
+    "poor": "待改进",
+    "na": "无法评定",
+}
+
+
+# ---------------------------------------------------------------- 分段
+
+
+@dataclass(frozen=True)
+# ══════════════════════════════════════════════════════════════════════════
+#  分段的产物：一次动作的三个时刻
+#
+#  start ──────► bottom ──────► end
+#  （站立顶点）      （最低点）      （站立顶点）
+#
+#  ★ 这里有个必须讲清楚的区别：
+#      counter.py 里的「计次时刻」是**首次穿越阈值**那一帧；
+#      RepSegment.bottom_time 才是**真实最低点**。
+#      两者实测差 0.24~0.57 秒（引体约 0.24~0.30 s，深蹲约 0.57 s）。
+#      报告里引用「底部时刻」一律取这里的值。
+# ══════════════════════════════════════════════════════════════════════════
+class RepSegment:
+    """一次动作的三个时刻。帧号 0 起，与源帧号一致。
+
+    start/end 为两侧顶端顶点（该次动作的起止姿态），bottom 为底部。
+    start_observed 为假表示之前无 up 区间（视频从中途开始）；
+    partial 为真表示之后无 up 区间（视频停在底部，该次未完成）。
+    """
+
+    index: int
+    start_frame: int
+    bottom_frame: int
+    end_frame: int
+    start_time: float
+    bottom_time: float
+    end_time: float
+    start_observed: bool
+    partial: bool
+
+
+def _fps_from_times(times: np.ndarray) -> float:
+    """由时间戳反推帧率。相邻间隔取中位，避免个别异常帧拉偏。"""
+    if times.size < 2:
+        return 30.0
+    step = np.median(np.diff(times))
+    return float(1.0 / step) if step > 0 else 30.0
+
+
+def _runs_of(states: np.ndarray, state: int) -> list[tuple[int, int]]:
+    """连续同状态区间的 [起, 止] 列表（闭区间）。"""
+    runs: list[tuple[int, int]] = []
+    n = states.size
+    i = 0
+    while i < n:
+        if states[i] == state:
+            j = i
+            while j + 1 < n and states[j + 1] == state:
+                j += 1
+            runs.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    return runs
+
+
+def _peak_frame(angle: np.ndarray, lo: int, hi: int) -> int | None:
+    """[lo,hi] 内角度最大的帧；全为 NaN 返回 None。"""
+    if hi < lo:
+        return None
+    window = angle[lo : hi + 1]
+    if not np.isfinite(window).any():
+        return None
+    return lo + int(np.nanargmax(window))
+
+
+# ──────────────────────────────────────────────────────────────────────
+#  切分动作次数
+#
+#  规则一句话：一次动作 = 一段连续的 down 区间，向两侧延伸到相邻 up 区间
+#  里角度最大的那一帧。
+#
+#  ★ 为什么起点取「up 区间内角度最大处」，而不是「刚跌破阈值那一帧」？
+#      刚跌破阈值的那一帧，人已经在下蹲了。
+#      如果起点取那里，这次动作的「站立参考角」就会偏低，
+#      于是下降幅度（ROM）被算小、深度分虚高。
+#      取 up 区间内的峰值，才是真正的站立顶点。
+#
+#  ★ 为什么用整段 up 区间的峰值，而不是固定前后 N 帧？
+#      动作节奏因人而异。固定窗口在快节奏下会取到下降段，在慢节奏下会取到
+#      站立平台之外。用「区间内最大」自适应节奏，实测 1s/2s/4s 三种节奏下
+#      顶端参考稳定在 164~166°，极差 1.0°。
+#
+#  另外两个字段：
+#      start_observed=False  说明视频从中途开始，这次动作没有看到起点
+#      partial=True          说明视频停在底部，这次动作没做完
+#      这两类在汇总时会区别对待。
+# ──────────────────────────────────────────────────────────────────────
+def segment_reps(
+    states: np.ndarray,
+    times: np.ndarray,
+    angle: np.ndarray,
+) -> list[RepSegment]:
+    """切分动作次数。
+
+    一次动作 = 一段连续的 down 状态区间，向两侧延伸到相邻的 up 区间顶部。
+    区间内角度最小处为底部，两侧 up 区间内角度最大处为顶端顶点。
+    整段无有效角度的 down 区间不产出分段。
+    """
+    states = np.asarray(states)
+    times = np.asarray(times, dtype=np.float64)
+    angle = np.asarray(angle, dtype=np.float64)
+
+    down_runs = _runs_of(states, counter_module.STATE_DOWN)
+    up_runs = _runs_of(states, counter_module.STATE_UP)
+
+    segments: list[RepSegment] = []
+    for a, b in down_runs:
+        window = angle[a : b + 1]
+        if not np.isfinite(window).any():
+            continue  # 整段无有效角度，无法定位底部
+        bottom = a + int(np.nanargmin(window))
+
+        # 本 down 区间之前/之后的最近一个 up 区间
+        previous_up = None
+        for run in up_runs:
+            if run[1] < a:
+                previous_up = run
+            else:
+                break
+        following_up = None
+        for run in up_runs:
+            if run[0] > b:
+                following_up = run
+                break
+
+        start = a
+        if previous_up is not None:
+            peak = _peak_frame(angle, previous_up[0], previous_up[1])
+            if peak is not None:
+                start = peak
+
+        end = b
+        if following_up is not None:
+            peak = _peak_frame(angle, following_up[0], following_up[1])
+            if peak is not None:
+                end = peak
+
+        segments.append(
+            RepSegment(
+                index=len(segments) + 1,
+                start_frame=int(start),
+                bottom_frame=int(bottom),
+                end_frame=int(end),
+                start_time=float(times[start]),
+                bottom_time=float(times[bottom]),
+                end_time=float(times[end]),
+                start_observed=previous_up is not None,
+                partial=following_up is None,
+            )
+        )
+    return segments
+
+
+# ---------------------------------------------------------------- 结果容器
+
+
+@dataclass
+class RepQuality:
+    """单次动作的指标与评分。
+
+    不可用的指标为 NaN，不存在「值为 0」的情况。两类剔除要分清：
+      · 超出可信范围 → 判为估计失败，值与得分一并置 NaN，并在 flags 里
+        留下原因（如 depth_invalid），以免把失败值当实测值引用；
+      · 本段内无区分力 → 值保留、仅得分置 NaN，供人工查阅时对照。
+    """
+
+    index: int
+    start_time: float
+    bottom_time: float
+    end_time: float
+    bottom_frame: int
+    values: dict = field(default_factory=dict)   # 列名 -> 实测值
+    scores: dict = field(default_factory=dict)   # 指标名 -> 得分
+    timings: dict = field(default_factory=dict)  # 节奏量
+    score: float = float("nan")
+    grade: str = "na"
+    flags: tuple = ()
+
+    @property
+    def valid(self) -> bool:
+        """无可疑标记，且总分可算。汇总统计只纳入有效次。"""
+        return not self.flags and bool(np.isfinite(self.score))
+
+    def as_row(self, config: dict | None = None) -> dict:
+        """展平为可写 CSV 的一行。列顺序：时刻 → 节奏 → 各指标值 → 各指标得分。"""
+        cfg = _merge_config(config)
+        metrics = cfg["metrics"]
+
+        def num(value, nd=3):
+            return round(float(value), nd) if np.isfinite(value) else ""
+
+        row: dict = {
+            "rep": self.index,
+            "start_s": num(self.start_time),
+            "bottom_s": num(self.bottom_time),
+            "end_s": num(self.end_time),
+            "bottom_frame": self.bottom_frame,
+        }
+        for key in ("rep_duration_s", "descent_s", "ascent_s", "bottom_dwell_s"):
+            row[key] = num(self.timings.get(key, float("nan")))
+        for name, spec in metrics.items():
+            for key in _value_keys(spec):
+                row[key] = num(self.values.get(key, float("nan")))
+            row[f"score_{name}"] = num(self.scores.get(name, float("nan")), 1)
+        row["score"] = num(self.score, 1)
+        row["grade"] = self.grade
+        row["flags"] = "|".join(self.flags)
+        return row
+
+
+@dataclass
+class QualityReport:
+    reps: list = field(default_factory=list)
+    weights: dict = field(default_factory=dict)
+    config: dict = field(default_factory=dict)
+    view_ratio: float = float("nan")   # 诊断量，不参与评分
+    informative: dict = field(default_factory=dict)  # 各项是否计入加权和
+    # 计数器给出的次数。分段数由状态序列的 down 区间枚举得到，与计数器的
+    # 次数并不相等：计数器不认「起手即在途中」的首次翻转（unknown→down），
+    # 而分段会把它切出来并标记 start_unobserved。差额应等于 start_unobserved
+    # 的次数。引用「动作次数」时以本字段为准。
+    counter_count: int | None = None
+
+    @property
+    def count(self) -> int:
+        return len(self.reps)
+
+    @property
+    def metrics(self) -> dict:
+        return self.config.get("metrics", {})
+
+    def labels(self) -> dict:
+        return {name: str(spec.get("label_zh", name))
+                for name, spec in self.metrics.items()}
+
+    @property
+    def valid_reps(self) -> list:
+        return [r for r in self.reps if r.valid]
+
+    @property
+    def effective_weights(self) -> dict:
+        """剔除无信息量项与零权重项后、在剩余项上重新归一化的权重。
+
+        只统计本动作声明过的指标——权重表里出现未声明的键时忽略，
+        否则配置合并的残留会让「计分项」清单与实际参与加权的项不符。
+        """
+        used = {
+            k: float(w) for k, w in self.weights.items()
+            if k in self.metrics
+            and bool(self.informative.get(k, True)) and float(w) > 0
+        }
+        total = sum(used.values())
+        return {k: v / total for k, v in used.items()} if total > 0 else {}
+
+    def _mean(self, attr: str, valid_only: bool = True) -> float:
+        source = self.valid_reps if valid_only else self.reps
+        values = [getattr(r, attr) for r in source]
+        good = [v for v in values if np.isfinite(v)]
+        return float(np.mean(good)) if good else float("nan")
+
+    def mean_value(self, key: str) -> float:
+        """某指标实测值在有效次上的均值。"""
+        values = [r.values.get(key, float("nan")) for r in self.valid_reps]
+        good = [v for v in values if np.isfinite(v)]
+        return float(np.mean(good)) if good else float("nan")
+
+    def finite_count(self, name: str) -> int:
+        """某指标在有效次中有实测值的次数。"""
+        spec = self.metrics.get(name, {})
+        keys = [k for k in _value_keys(spec)]
+        count = 0
+        for rep in self.valid_reps:
+            values = [rep.values.get(k, float("nan")) for k in keys]
+            if any(np.isfinite(v) for v in values):
+                count += 1
+        return count
+
+    def primary_keys(self) -> dict:
+        """主测指标的三个列名：min / stand / rom。"""
+        return dict(self.metrics.get("depth", {}).get("columns", {}))
+
+    @property
+    def mean_score(self) -> float:
+        return self._mean("score")
+
+    def grade_counts(self) -> dict:
+        counts: dict = {}
+        for rep in self.valid_reps:
+            counts[rep.grade] = counts.get(rep.grade, 0) + 1
+        return counts
+
+    def worst(self):
+        scored = [r for r in self.valid_reps if np.isfinite(r.score)]
+        return min(scored, key=lambda r: r.score) if scored else None
+
+    def summary(self) -> dict:
+        worst = self.worst()
+        metric_keys = {name: _value_keys(spec) for name, spec in self.metrics.items()}
+        return {
+            "reps": self.count,
+            "valid": len(self.valid_reps),
+            "flagged": self.count - len(self.valid_reps),
+            "mean_score": self.mean_score,
+            "mean_values": {k: self.mean_value(k) for keys in metric_keys.values()
+                            for k in keys},
+            "finite_counts": {name: self.finite_count(name) for name in self.metrics},
+            "worst_rep": worst.index if worst else None,
+            "worst_score": worst.score if worst else float("nan"),
+            "grade_counts": self.grade_counts(),
+            "view_ratio": self.view_ratio,
+            "informative": dict(self.informative),
+            "effective_weights": self.effective_weights,
+            "labels": self.labels(),
+        }
+
+
+# ---------------------------------------------------------------- 打分
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  打分：把「一个物理量」变成「0~100 分」
+#
+#  全部指标最终都归约成同一个方向：**越小越好**。
+#      下蹲深度     转成「离目标深度的差距」
+#      躯干前倾     转成「偏离竖直多少度」
+#      左右对称     转成「两侧差多少度」
+#      节奏         转成「离理想区间多远」
+#  这样加权求和时方向一致，不会出现「有的项越大越好、有的越小越好」。
+#
+#  映射方式：两点线性。
+#      value == best  → 100 分
+#      value == worst → 0 分
+#      中间线性插值，超出两端截断在 0~100
+#
+#  为什么用线性而不是指数/分段曲线？
+#      线性最容易被解释，也最容易被老师追问时讲清楚：
+#      「60° 满分，110° 零分，中间按比例」——一句话说完。
+#      换成 S 形曲线，参数多两个，说服力并不会增加。
+# ══════════════════════════════════════════════════════════════════════════
+def _score_linear(value: float, best: float, worst: float) -> float:
+    """线性打分：value 等于 best 得 100，等于 worst 得 0，超出则截断。"""
+    if not np.isfinite(value):
+        return float("nan")
+    if best == worst:
+        return 100.0 if value == best else 0.0
+    ratio = (value - best) / (worst - best)  # best 处为 0，worst 处为 1
+    return float(np.clip(1.0 - ratio, 0.0, 1.0) * 100.0)
+
+
+def _band_deviation(value: float, low: float, high: float) -> float:
+    """值落在 [low, high] 内偏离为 0，否则为到最近边界的距离。"""
+    if not np.isfinite(value):
+        return float("nan")
+    if value < low:
+        return float(low - value)
+    if value > high:
+        return float(value - high)
+    return 0.0
+
+
+def _grade(score: float, bands: list) -> str:
+    if not np.isfinite(score):
+        return "na"
+    for threshold, label in bands:
+        if score >= float(threshold):
+            return str(label)
+    return "poor"
+
+
+def _median_in_window(
+    series: np.ndarray, center: int, half_frames: int, lo: int, hi: int
+) -> float:
+    """在 [center-half, center+half] ∩ [lo, hi] 内取有限值中位数；无有效值返回 NaN。"""
+    a = max(lo, center - half_frames)
+    b = min(hi, center + half_frames)
+    if b < a:
+        return float("nan")
+    window = series[a : b + 1]
+    good = window[np.isfinite(window)]
+    return float(np.median(good)) if good.size else float("nan")
+
+
+def _top_reference(
+    angle: np.ndarray, center: int, half_frames: int,
+    ref_percentile: float, tolerance: float,
+) -> float:
+    """顶端参考角（深蹲的站立角、俯卧撑的撑直角）。
+
+    顶点附近既有顶端平台，也有下降与上升段（角度偏低），还有个别噪声尖峰。
+    做法：窗口内先取高分位作稳健峰值，再取落在峰值下方 tolerance 以内的
+    样本的中位数。直接取最大值会被尖峰顶高，取中位数会被下降段压低，
+    取固定分位数则随动作节奏漂移——实测合成序列在 1 s / 2 s / 4 s 三种
+    节奏下，该法给出的顶端参考稳定在 164°~166°，取 80 分位则从 153°
+    漂到 166°。
+    """
+    a = max(0, center - half_frames)
+    b = min(angle.size - 1, center + half_frames)
+    if b < a:
+        return float("nan")
+    good = angle[a : b + 1]
+    good = good[np.isfinite(good)]
+    if good.size == 0:
+        return float("nan")
+    reference = float(np.percentile(good, ref_percentile))
+    plateau = good[good >= reference - tolerance]
+    return float(np.median(plateau)) if plateau.size else reference
+
+
+# ---------------------------------------------------------------- 配置
+
+_VALUE_KEY_FALLBACK = {"primary": ("min", "stand", "rom")}
+
+
+def _value_keys(spec: dict) -> tuple:
+    """某指标会产生哪些实测值列。"""
+    kind = str(spec.get("kind", ""))
+    if kind == "primary":
+        return tuple(spec.get("columns", {}).values())
+    column = spec.get("column")
+    return (column,) if column else ()
+
+
+def _merge_config(override: dict | None) -> dict:
+    """递归合并：缺省键保留默认值，字典逐层合并，列表整体替换。
+
+    例外：`weights` 与 `metrics` 两段整体替换，不与默认表求并集。
+    默认表里的指标名属于深蹲（depth、trunk、symmetry），若与另一动作的
+    声明求并集，会把深蹲的指标名与权重带进该动作。因此动作配置文件里的
+    metrics 须写全每个指标的声明，weights 须写全参与加权的指标。
+    """
+    def merge(base, over):
+        out = {}
+        for key, value in base.items():
+            out[key] = merge(value, {}) if isinstance(value, dict) else value
+        for key, value in (over or {}).items():
+            if key in ("metrics", "weights") and isinstance(value, dict):
+                out[key] = {
+                    name: merge({}, spec) if isinstance(spec, dict) else spec
+                    for name, spec in value.items()
+                }
+            elif isinstance(value, dict) and isinstance(out.get(key), dict):
+                out[key] = merge(out[key], value)
+            else:
+                out[key] = value
+        return out
+
+    return merge(DEFAULT_QUALITY_CONFIG, override or {})
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  「无信息量不计分」——本项目一个有意思的设计
+#
+#  问题：某一项在所有次上取值几乎一样（比如侧拍时机位决定了左右差恒为 0），
+#        那么它给每一次都打同一个分。这不但不能区分好坏，
+#        还会把总分整体抬高（因为那项往往是满分）。
+#
+#  两种判据，由配置逐项声明：
+#      median_min  各次取值的中位数低于阈值 → 不计分
+#                  用于「缺陷幅度」型：正常机位下它恒接近 0，说明测不出来
+#      share       有效次数占比低于阈值 → 不计分
+#                  用于对称项：侧拍时远侧被遮挡，多数次不可用
+#
+#  ★ 必须一起讲的局限（老师很可能追问这里）：
+#      这条规则只能发现「测不出差异」，**发现不了「测出的值是错的」**。
+#      如果某一项被系统性投影失真污染，它反而会「有变化」，
+#      于是被判为有信息量、照样计分，而分数是错的。
+#      所以主测指标另加了生理约束上下界（见配置里的 valid_max），
+#      越界直接判失败、置空。
+# ══════════════════════════════════════════════════════════════════════════
+def decide_informative(reps: list, config: dict) -> dict:
+    """判断各项在本段内是否有区分力。
+
+    某一项若在所有次上取值接近恒定，则它给每一次都打同一个分，
+    既不能区分动作好坏，还会把总分整体抬高。判据由配置逐项声明：
+
+      median_min  各次取值的中位数低于 threshold 时不计分。
+                  用于「缺陷幅度」型指标——正常机位下取值恒接近 0，
+                  说明该缺陷在本段内测不出来。
+      share       有效次数占比低于 threshold 时不计分。
+                  用于对称项——侧面机位下远侧肢体被遮挡，多数次不可用。
+      无 informative 声明的指标恒计分（主测指标属此类）。
+
+    判定只用未标记可疑的次——可疑次已被排除在均值之外，
+    再让它左右「有无信息量」的结论则前后不一致。
+    """
+    informative: dict = {}
+    sample = [r for r in reps if not r.flags] or reps
+
+    for name, spec in config["metrics"].items():
+        rule = spec.get("informative")
+        if not rule:
+            informative[name] = True
+            continue
+        keys = _value_keys(spec)
+        values = [r.values.get(k, float("nan")) for r in sample for k in keys]
+        values = [v for v in values if np.isfinite(v)]
+
+        kind = str(rule.get("kind", ""))
+        threshold = float(rule.get("threshold", 0.0))
+        if kind == "median_min":
+            informative[name] = bool(values and float(np.median(values)) >= threshold)
+        elif kind == "share":
+            share = len(values) / len(sample) if sample else 0.0
+            informative[name] = share >= threshold
+        else:
+            informative[name] = True
+    return informative
+
+
+# ──────────────────────────────────────────────────────────────────────
+#  总分：按「保留项」重新归一化权重后加权求和
+#
+#  为什么要重新归一化？
+#      某几项被判为无信息量后，如果还按原始权重求和，总分会被系统性拉低。
+#      正确做法是把剔除项的权重去掉，在剩下的项上重新分配。
+#      例：三项 0.4/0.3/0.3，剔掉对称后变成 0.4/0.7 与 0.3/0.7。
+#
+#  ★ required 的语义：主测指标不可测时，这一次动作整体作废（返回 NaN）。
+#      理由：主测角失真意味着底部定位都不可信，
+#      这时候用剩下两项凑一个分数出来，比不给分更糟——
+#      它看起来像个真结果。
+# ──────────────────────────────────────────────────────────────────────
+def _finalize_score(rep: RepQuality, weights: dict, informative: dict,
+                    required: set) -> float:
+    """按保留项重新归一化权重后求加权和。
+
+    required 中的指标若不可测，则本次动作不参与统计——主测角失真意味着
+    这次动作的底部定位本身不可信，用剩余项凑出一个分数会造成误读。
+    """
+    for name in required:
+        if not np.isfinite(rep.scores.get(name, float("nan"))):
+            return float("nan")
+    used = {
+        k: float(weights.get(k, 0.0))
+        for k, v in rep.scores.items()
+        if np.isfinite(v) and informative.get(k, True) and float(weights.get(k, 0.0)) > 0
+    }
+    total = sum(used.values())
+    if total <= 0:
+        return float("nan")
+    return float(sum(rep.scores[k] * w for k, w in used.items()) / total)
+
+
+# ---------------------------------------------------------------- 主入口
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  主入口：一整段序列 → 逐次质量报告
+#
+#  参数里有两个容易传错的：
+#      angle   必须是**平滑后**的主测角。传原始值会让底部定位抖动，
+#              进而让下降幅度、深度分全部失真。
+#      sides   (左, 右) 两条**原始**主测角序列。对称性要用两侧各自的值，
+#              不能拿融合后的序列算——融合后只剩一侧了。
+#              所以这里传的是原始序列，不是平滑序列，这是有意的。
+#
+#  返回 QualityReport：里面除了每一次的分数，还带着
+#      权重表、配置快照、机位比值、以及「哪些项被剔除」的记录。
+#      带配置快照是为了可追溯——同一份代码、不同配置跑出来的结果，
+#      事后要能说清当时用的是哪组参数。
+# ══════════════════════════════════════════════════════════════════════════
+def analyze_reps(
+    angle: np.ndarray,
+    states: np.ndarray,
+    times: np.ndarray,
+    sides: tuple | None = None,
+    aux: dict | None = None,
+    view_ratio: float | None = None,
+    config: dict | None = None,
+) -> QualityReport:
+    """对一整段序列做逐次动作的质量分解。
+
+    参数
+        angle       主测角序列，须为平滑后的值（原始值抖动会污染底部定位）
+        states      双阈值状态机输出的状态序列，长度与 angle 一致
+        times       时间戳（秒）
+        sides       (左, 右) 两条主测角序列，用于对称性；缺省则不做对称性评分
+        aux         辅助角序列字典，键名对应指标声明里的 "series"。
+                    深蹲传 {"trunk_tilt": 躯干倾角}（偏离竖直，参考 0°），
+                    俯卧撑传 {"body": 肩-髋-踝夹角}（偏离直线，参考 180°）。
+                    缺省则不计算对应指标。
+        view_ratio  髋宽/躯干长（features.body_plane_ratio），仅作诊断量输出
+        config      覆盖默认参数的字典（对应 configs/<动作>.json 的 quality 段）
+    """
+    cfg = _merge_config(config)
+    weights = dict(cfg["weights"])
+    metrics = cfg["metrics"]
+    times = np.asarray(times, dtype=np.float64)
+    angle = np.asarray(angle, dtype=np.float64)
+    states = np.asarray(states)
+    ratio = float("nan") if view_ratio is None else float(view_ratio)
+    aux = {k: np.asarray(v, dtype=np.float64) for k, v in (aux or {}).items()}
+
+    segments = segment_reps(states, times, angle)
+    if not segments:
+        return QualityReport([], weights, cfg, ratio, {k: k == "depth" for k in metrics})
+
+    fps = _fps_from_times(times)
+    half_stand = max(1, int(round(float(cfg["stand_window_s"]) * fps)))
+    stand_ref_pct = float(cfg.get("stand_ref_percentile", 95.0))
+    stand_tol = float(cfg.get("stand_tolerance_deg", 10.0))
+    half_bottom = max(0, int(round(float(cfg["bottom_window_s"]) * fps)))
+    min_duration = float(cfg.get("min_rep_duration_s", 0.6))
+    max_duration = float(cfg.get("max_rep_duration_s", 15.0))
+
+    left = right = None
+    if sides is not None:
+        left = np.asarray(sides[0], dtype=np.float64)
+        right = np.asarray(sides[1], dtype=np.float64)
+
+    primary = dict(metrics.get("depth", {}))
+    primary_columns = dict(primary.get("columns", {}))
+    primary_mode = str(primary.get("score_on", "absolute")).lower()
+    primary_anchors = dict(primary.get("anchors", {}))
+
+    def pick_anchors(spec: dict) -> tuple:
+        anchors = spec.get("anchors", [0.0, 1.0])
+        if isinstance(anchors, dict):  # 主测指标按口径分档
+            anchors = anchors.get(primary_mode, list(anchors.values())[0])
+        return float(anchors[0]), float(anchors[1])
+
+    reps: list = []
+    for seg in segments:
+        a, b, bottom = seg.start_frame, seg.end_frame, seg.bottom_frame
+        values: dict = {}
+        scores: dict = {}
+
+        # ---- 主测指标：底部最小角、顶端参考角、活动幅度
+        window = angle[a : b + 1]
+        finite = window[np.isfinite(window)]
+        min_value = float(finite.min()) if finite.size else float("nan")
+        top = _top_reference(angle, seg.start_frame, half_stand, stand_ref_pct, stand_tol)
+        rom = (top - min_value) if (np.isfinite(top) and np.isfinite(min_value)) else float("nan")
+
+        # 可信区间。主测角也可能整体失真——俯卧撑的俯视机位下，肘角在像平面
+        # 内塌缩（实测真实约 90° 的动作测得 10°~12°）。此时底部最小角与顶端
+        # 参考角同时失真，故两者都设下界；任一越界即判本次不可测。
+        min_bound = primary.get("valid_min")
+        top_bound = primary.get("stand_valid_min")
+        depth_invalid = False
+        if min_bound is not None and np.isfinite(min_value) and min_value < float(min_bound):
+            depth_invalid = True
+        if top_bound is not None and np.isfinite(top) and top < float(top_bound):
+            depth_invalid = True
+        if depth_invalid:
+            min_value = top = rom = float("nan")
+
+        values[primary_columns.get("min", "min_deg")] = min_value
+        values[primary_columns.get("stand", "stand_deg")] = top
+        values[primary_columns.get("rom", "rom_deg")] = rom
+        depth_metric = rom if primary_mode == "rom" else min_value
+        best, worst = pick_anchors(primary)
+        scores["depth"] = _score_linear(depth_metric, best, worst)
+
+        # ---- 节奏量（始终输出，是否计分由是否有对应指标声明决定）
+        duration = seg.end_time - seg.start_time
+        timings = {
+            "rep_duration_s": duration,
+            "descent_s": seg.bottom_time - seg.start_time,
+            "ascent_s": seg.end_time - seg.bottom_time,
+            "bottom_dwell_s": (b - a) / fps,  # 角度处于下阈以下的总时长
+        }
+
+        # ---- 其余指标，逐个按声明取值
+        for name, spec in metrics.items():
+            if name == "depth":
+                continue
+            kind = str(spec.get("kind", ""))
+            best, worst = pick_anchors(spec)
+            value = float("nan")
+
+            if kind == "deviation":
+                series = aux.get(str(spec.get("series", "")))
+                if series is not None:
+                    deviation = np.abs(series - float(spec.get("reference", 0.0)))
+                    value = _median_in_window(deviation, bottom, half_bottom, a, b)
+            elif kind == "sides":
+                if left is not None and right is not None:
+                    both = np.isfinite(left) & np.isfinite(right)
+                    lo = max(a, bottom - half_bottom)
+                    hi = min(b, bottom + half_bottom)
+                    diff = np.where(both[lo : hi + 1],
+                                    np.abs(left[lo : hi + 1] - right[lo : hi + 1]),
+                                    np.nan)
+                    good = diff[np.isfinite(diff)]
+                    value = float(np.median(good)) if good.size else float("nan")
+            elif kind == "timing":
+                raw = timings.get(str(spec.get("name", "rep_duration_s")), float("nan"))
+                band = spec.get("band")
+                value = (_band_deviation(raw, float(band[0]), float(band[1]))
+                         if band else raw)
+
+            # 超出解剖学可信范围即判为估计失败，置空；评分时该项自动被剔除
+            valid_max = spec.get("valid_max")
+            if valid_max is not None and np.isfinite(value) and value > float(valid_max):
+                value = float("nan")
+
+            column = spec.get("column")
+            if column:
+                values[column] = value
+            scores[name] = _score_linear(value, best, worst)
+
+        flags: list = []
+        if duration < min_duration:
+            flags.append("short")
+        if duration > max_duration:
+            flags.append("long")
+        if seg.partial:
+            flags.append("partial")
+        if not seg.start_observed:
+            flags.append("start_unobserved")
+        if depth_invalid:
+            flags.append("depth_invalid")
+
+        reps.append(
+            RepQuality(
+                index=seg.index,
+                start_time=seg.start_time,
+                bottom_time=seg.bottom_time,
+                end_time=seg.end_time,
+                bottom_frame=seg.bottom_frame,
+                values=values,
+                scores=scores,
+                timings=timings,
+                score=float("nan"),  # 待收尾按保留项重算
+                grade="na",
+                flags=tuple(flags),
+            )
+        )
+
+    informative = decide_informative(reps, cfg)
+    required = {name for name, spec in metrics.items()
+                if bool(spec.get("required", spec.get("kind") == "primary"))}
+    for rep in reps:
+        rep.score = _finalize_score(rep, weights, informative, required)
+        rep.grade = _grade(rep.score, cfg["grade_bands"])
+
+    return QualityReport(reps, weights, cfg, ratio, informative)
+
+==============================================================================
+analysis.py    340 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  第 8 讲 · 主入口 —— analysis.py
+#
+#  一句话：一段视频进来，出去两个结果——「做了几次」与「每一次多少分」。
+#
+#  这个文件只有三个函数，按调用顺序读：
+#      ① landmarks_from_video()  视频 ──→ 关键点序列
+#      ② analyse()               关键点 ──→ 计数 + 逐次评分   ← 主逻辑全在这里
+#      ③ run_video()             把 ①② 接起来
+#
+#  被老师要求「打开主代码」时，直接翻到 analyse()。
+#  那一个函数六十行，从角度一路走到评分，整条链路看得完。
+#
+#  设计上有一条贯穿全项目的原则：
+#      分析链路**只有这一份实现**。界面（src/gui/）、命令行脚本（tools/）、
+#      实时模块（src/realtime.py）都调这里，不各写一遍。
+#      两处实现迟早算出不同结果，那是演示事故的根源。
+# ══════════════════════════════════════════════════════════════════════════
+
+"""动作分析引擎：一段视频 → 计数与逐次评分。
+
+链路：视频 → 关键点 → 关节角特征 → 平滑 → 计数 → 分段与评分。
+指标由动作配置文件声明，本模块不含任何动作专属逻辑。
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Callable
+
+# 把 TensorFlow / MediaPipe 的 C++ 日志压到只报错误。
+# 必须在 import mediapipe 之前设，晚了不生效——它是在 import 时读这两个环境变量。
+os.environ.setdefault("GLOG_minloglevel", "2")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+
+import numpy as np
+
+# 下面这些是本项目自己的模块，全部是「扁平 import」——因为运行时把 src/ 加进了 sys.path。
+import adaptive as adaptive_module
+import counter as counter_module
+import features as features_module
+import pipeline as pipeline_module
+import quality as quality_module
+import smoothing as smoothing_module
+from pose_estimator import PoseEstimator
+from video_source import FileVideoSource
+
+# ── 辅助序列来源表 ────────────────────────────────────────────────────────
+# 配置里每个指标会声明它要读哪条序列（metrics.<名字>.series）。
+# 这里把「指标里的名字」翻译成「特征表里的列名」。
+#
+# 为什么只有 trunk_tilt 一条？
+#   它是单一序列（肩中点→髋中点，不分左右）。
+#   其余如 body、hip 都是左右各一条，需要按主测侧融合，走下面的分支处理。
+AUX_SINGLE = {"trunk_tilt": "trunk_tilt_deg"}
+
+
+# ── 三个回调类型（供界面层用，不传就完全不影响分析）───────────────────────
+ProgressFn = Callable[[int, int], None]   # 进度：(已完成帧数, 总帧数)
+CancelFn = Callable[[], bool]             # 取消：返回 True 表示请求终止
+FrameFn = Callable[[np.ndarray, np.ndarray | None], None]  # 逐帧：(带骨架的画面, 关键点)
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ① 视频 → 关键点
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def landmarks_from_video(path: str, pose_config: dict,
+                         progress: ProgressFn | None = None,
+                         should_cancel: CancelFn | None = None,
+                         on_frame: FrameFn | None = None):
+    """端到端跑一遍视频，返回 (times, landmarks, width, height)。
+
+    参数
+        path            视频路径（必须是 ASCII 文件名，Windows 下中文路径 cv2 读不了）
+        pose_config     configs/pose.json 的字典：model_complexity 等
+        progress        可选，每 5 帧回调一次，供界面画进度条
+        should_cancel   可选，界面点「取消」时返回 True，这里就停下
+        on_frame        可选，每帧回调一次（画面已叠好骨架）——**只用于显示**
+
+    返回
+        times       (N,)       每帧的时间戳（秒），第 i 帧 = i / fps
+        landmarks   (N,33,4)   x、y、z、visibility；未检出人体的帧整行填 NaN
+        width, height          视频宽高，后面算角度要用
+
+    中途被取消时返回 None。
+
+    为什么未检出帧要填 NaN 而不是 0？
+        0 表示「坐标退化到图像原点」，是一个真实的坏值；NaN 表示「这一帧没有数据」。
+        上层必须能区分这两件事——凑成 0 会让角度算成 0°，被当成「蹲到底了」。
+    """
+    source = FileVideoSource(path)
+    source.open()
+    width, height, fps = source.width, source.height, source.fps
+    total = source.frame_count
+
+    estimator = PoseEstimator.from_config(pose_config)
+    # hud=False：这里是取数据，不需要画面角上的帧号与耗时。
+    pipe = pipeline_module.PosePipeline(estimator, {"hud": False})
+
+    times: list[float] = []
+    stack: list[np.ndarray] = []          # 每帧一行 (33,4)，最后 np.stack 成三维数组
+    blank = np.full((estimator.NUM_LANDMARKS, 4), np.nan, dtype=np.float32)
+    cancelled = False
+
+    try:
+        index = 0
+        while True:
+            if should_cancel is not None and should_cancel():
+                cancelled = True
+                break
+
+            ok, frame = source.read()
+            if not ok or frame is None:
+                break                      # 读到结尾
+
+            result = pipe.step(frame)      # 推理 + 画骨架
+            times.append(index / fps)      # 时刻由帧号反算，保证与源帧号严格对齐
+            stack.append(result.landmarks if result.landmarks is not None else blank)
+
+            # 显示回调放在计算之外：它只把画面交出去，不碰任何数据
+            if on_frame is not None:
+                on_frame(result.frame, result.landmarks)
+
+            index += 1
+            # 每 5 帧报一次进度，减少跨线程信号的数量
+            if progress is not None and (index % 5 == 0 or index == total):
+                progress(index, total)
+    finally:
+        # 无论正常结束、异常还是取消，都要释放文件句柄与 MediaPipe 实例
+        source.release()
+        estimator.close()
+
+    if cancelled:
+        return None
+    return np.asarray(times), np.stack(stack), width, height
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ② 关键点 → 计数与评分（主逻辑）
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def build_aux(table: dict, side: str, names: list[str]) -> dict:
+    """按指标声明的 series 名，从特征表取出辅助角序列。
+
+    辅助序列是「除主测角以外还需要用到的角」。
+    例如深蹲的躯干前倾、俯卧撑的身体直线度，都要单独取出来给评分用。
+
+    两种取法：
+        trunk_tilt  单一序列，不分左右，直接拿
+        其他        左右各一条，先取主测侧，主测侧无效处用另一侧补
+                    （与主测角的融合规则完全一致，避免两套规则打架）
+    """
+    other = "right" if side == "left" else "left"
+    aux: dict[str, np.ndarray] = {}
+    for name in names:
+        if name in AUX_SINGLE:
+            aux[name] = table[AUX_SINGLE[name]]
+        else:
+            key = f"_{name}_deg"
+            aux[name] = features_module.fuse_sides(
+                table[f"{side}{key}"], table[f"{other}{key}"]
+            )
+    return aux
+
+
+def aux_names_of(quality_config: dict) -> list[str]:
+    """扫描配置，列出所有「偏离型」指标需要哪些辅助序列。
+
+    为什么要扫配置而不是写死？
+        因为加动作时不允许改代码。俯卧撑要 body，深蹲要 trunk_tilt，
+        这个差异必须由配置文件决定，不能写死在这个函数里。
+    """
+    metrics = (quality_config.get("metrics")
+               or quality_module.DEFAULT_QUALITY_CONFIG["metrics"])
+    names = {
+        str(spec["series"]) for spec in metrics.values()
+        if str(spec.get("kind", "")) == "deviation" and spec.get("series")
+    }
+    return sorted(names)
+
+
+def analyse(landmarks, times, width, height, action_config: dict,
+            depth_mode: str | None, adaptive: bool = False):
+    """一条序列走完整链路，返回中间量字典供打印与绘图。
+
+    ★ 这就是「主代码」的核心。整条链路七步，在这里一线串完。
+
+    七步与对应模块：
+        ① 特征提取   features.extract_features    关键点 → 各种关节角
+        ② 选主测侧   features.pick_primary_side   侧拍时远侧肢体常被遮挡，取有效帧多的一侧
+        ③ 平滑       smoothing.smooth_series      去抖动
+        ④ 自适应阈值 adaptive.suggest_thresholds  可选，按本段活动范围重估阈值
+        ⑤ 计数       counter.HysteresisCounter    双阈值迟滞状态机
+        ⑥ 分段评分   quality.analyze_reps         每次动作单独打分
+        ⑦ 返回汇总   字典，供上层打印、绘图、入库
+
+    参数
+        action_config  configs/<动作>.json 的内容，决定主测角、阈值、指标与权重
+        depth_mode     "absolute" 或 "rom"，覆盖配置里下蹲深度指标的打分口径
+        adaptive       是否启用个体自适应阈值
+    """
+    # ── 从配置里取四组参数 ────────────────────────────────────────────────
+    # 注意：这四行是本函数**唯一**与「具体是哪个动作」相关的地方，
+    # 而且读的都是配置值，不是动作名。全项目没有 if exercise == "squat" 这种分支。
+    vis_min = float(action_config.get("visibility_threshold", 0.5))
+    primary_angle = str(action_config.get("primary_angle", "knee"))  # 深蹲=knee，引体=elbow
+    smoothing_config = dict(action_config.get("smoothing", {}))
+    counter_config = dict(action_config.get("counter", {}))
+
+    # ── 第 ① 步 特征提取 ─────────────────────────────────────────────────
+    # 得到一张「特征表」：left_knee_deg、right_knee_deg、trunk_tilt_deg……
+    # 每个值都是 (N,) 数组，无效帧是 NaN。
+    table = features_module.extract_features(landmarks, width, height, vis_min)
+
+    # ── 第 ② 步 选主测侧 ─────────────────────────────────────────────────
+    # 侧拍时靠近镜头那侧看得清，远侧常被身体挡住。
+    # 谁的有效帧多就用谁，另一侧只在它缺失时补位。
+    side = features_module.pick_primary_side(table, primary_angle)
+    left = table[f"left_{primary_angle}_deg"]
+    right = table[f"right_{primary_angle}_deg"]
+    fused = (features_module.fuse_sides(left, right) if side == "left"
+             else features_module.fuse_sides(right, left))
+
+    # ── 第 ③ 步 平滑 ─────────────────────────────────────────────────────
+    # 中值（窗 5）先干掉单帧尖峰，均值 + σ 截断（窗 7）再去掉离群。
+    # 平滑后的序列才是后面所有判断的依据——阈值标定、计数、分段
+    # 都必须在平滑后做，用原始值一定会抖。
+    smoothed = smoothing_module.smooth_series(
+        fused,
+        median_window=int(smoothing_config.get("median_window", 5)),
+        sigma_window=int(smoothing_config.get("sigma_window", 7)),
+        n_sigma=float(smoothing_config.get("n_sigma", 2.0)),
+        ema_alpha=smoothing_config.get("ema_alpha"),
+    )
+
+    # ── 第 ④ 步 自适应阈值（可选）────────────────────────────────────────
+    # 固定阈值假设「所有人蹲得一样深」，浅蹲段会一次都数不出来。
+    # 自适应改为从本段序列自身估：站立位取 90 分位，最低点取 2 分位。
+    thresholds = None
+    if adaptive:
+        thresholds = adaptive_module.suggest_from_config(
+            smoothed, dict(counter_config.get("adaptive", {}))
+        )
+        if thresholds is None:
+            # 活动范围不足 20°，说明本段根本没有成规模的动作。
+            # 这时硬套自适应会把姿态噪声切成一堆假动作，故退回固定阈值。
+            print("  自适应阈值：本段活动范围过小，判定为无成规模动作，退回固定阈值")
+        else:
+            counter_config["down_threshold"] = thresholds.down_threshold
+            counter_config["up_threshold"] = thresholds.up_threshold
+
+    # ── 第 ⑤ 步 计数 ─────────────────────────────────────────────────────
+    # 双阈值迟滞状态机。必须同时传 values 与 times——
+    # 最短停留约束的单位是秒，只传 values 的话帧号会被当成秒，约束静默失效。
+    counted = counter_module.HysteresisCounter.from_config(counter_config).run(smoothed, times)
+
+    # ── 第 ⑥ 步 分段与评分 ───────────────────────────────────────────────
+    quality_config = dict(action_config.get("quality", {}))
+
+    # depth_mode 是界面上的开关：按绝对角度打分，还是按下蹲幅度（ROM）打分。
+    # 它只覆盖 depth 这一个指标的 score_on 字段，其他一概不动。
+    if depth_mode:
+        metrics = dict(quality_config.get("metrics", {}))
+        depth = dict(metrics.get("depth", {}))
+        depth["score_on"] = depth_mode
+        metrics["depth"] = depth
+        quality_config["metrics"] = metrics
+
+    # 把评分要用、但计数不用的辅助角取出来（躯干倾角、身体直线度等）
+    aux = build_aux(table, side, aux_names_of(quality_config))
+
+    report = quality_module.analyze_reps(
+        angle=smoothed,          # 主测角，必须是平滑后的
+        states=counted.states,   # 状态序列，决定每一次动作的起止
+        times=times,
+        sides=(left, right),     # 左右两条原始角序列，算左右对称用
+        aux=aux,
+        view_ratio=features_module.body_plane_ratio(landmarks, width, height, vis_min),
+        config=quality_config,
+    )
+
+    # 把计数器结果挂到报告上。
+    # 注意：分段数 ≠ 计数。
+    #   分段看的是状态序列里所有 down 区间；
+    #   计数器还受起手保护与节流间隔约束。
+    # 对外引用「做了几次」一律以计数器为准。
+    report.counter_count = int(counted.count)
+
+    # ── 第 ⑦ 步 返回 ─────────────────────────────────────────────────────
+    # 返回中间量而不是只返回结论，是为了让上层能画曲线、导 CSV、做诊断。
+    return {
+        "table": table, "side": side, "fused": fused, "smoothed": smoothed,
+        "counted": counted, "report": report, "times": times,
+        "landmarks": landmarks, "width": width, "height": height, "vis_min": vis_min,
+        "counter_config": counter_config, "thresholds": thresholds,
+        "primary_angle": primary_angle,
+        "depth_mode": report.config["metrics"]["depth"].get("score_on", "absolute"),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ③ 串起来
+# ══════════════════════════════════════════════════════════════════════════
+
+
+def run_video(path: str, pose_config: dict, action_config: dict,
+              depth_mode: str | None = None, adaptive: bool = False,
+              progress: ProgressFn | None = None,
+              should_cancel: CancelFn | None = None,
+              on_frame: FrameFn | None = None):
+    """一段视频走完整链路，返回 analyse() 的中间量字典；中途被取消时返回 None。
+
+    这是对外的唯一入口。
+        界面「单段分析」页    → 跑在后台线程里，靠 progress / on_frame 更新界面
+        命令行 verify_stage6  → 不传回调，纯取结果
+        批量脚本              → 循环调用
+    三条路走的都是这里，所以结果一定一致。
+    """
+    loaded = landmarks_from_video(path, pose_config, progress, should_cancel, on_frame)
+    if loaded is None:
+        return None                       # 被取消
+    times, landmarks, width, height = loaded
+    return analyse(landmarks, times, width, height, action_config, depth_mode, adaptive)
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  一句话总结这个文件
+#
+#  它本身不算任何角度、不做任何判断，只负责「按顺序把六件事串起来」。
+#  真正的算法在 features / smoothing / counter / adaptive / quality 五个文件里，
+#  每个文件只干一件事，所以每个都不长。
+#
+#  这套拆分的好处：
+#    · 要改平滑，只碰 smoothing.py，不会误伤计数
+#    · 要加动作，只写 JSON，一个代码文件都不用动
+#    · 要换姿态估计库，只替换 pose_estimator.py 这一个文件
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+config.py    113 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  配置层 —— config.py
+#
+#  一句话：所有可调参数都从 configs/*.json 读，代码里不硬编码阈值。
+#
+#  这个文件只有 58 行，但它是「加动作不改代码」这条结论的基础设施：
+#      深蹲、俯卧撑、引体向上三个动作的差异，全部落在 JSON 里；
+#      程序主体读配置，从不判断「现在做的是哪个动作」。
+#
+#  一句话能说清的收益：
+#      做参数敏感性分析时，改 JSON 重跑即可，不用改源码、不用重新编译；
+#      交给别人调参时，也只需要给他一个 JSON 文件。
+#
+#  代价（必须一起讲，否则是只讲好处）：
+#      JSON 写错了不会在编辑时被发现，只会在运行时出错。
+#      所以项目里另有一批验证脚本，改完配置要跑一遍回归。
+# ══════════════════════════════════════════════════════════════════════════
+
+"""参数加载。
+
+所有可调参数放在 configs/*.json，代码内不硬编码阈值——
+便于在实验章节做参数敏感性分析，也避免改一个数值要动源码。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+# 项目根目录：本文件位于 <root>/src/config.py，所以往上退两级。
+# 注意：主代码讲解目录（主代码/）是副本，路径同样退两级到项目根，
+# 因为它在根目录下、深度与 src/ 相同。
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_DIR = os.path.join(ROOT, "configs")
+
+# 姿态与绘制参数的默认值。
+# 为什么留一份默认值在代码里？
+#     JSON 缺字段时不会崩，缺哪项用默认补哪项——
+#     配置文件可以只写「与默认不同」的项，改起来更短。
+DEFAULT_POSE_CONFIG: dict = {
+    "pose": {
+        "model_complexity": 1,          # 0=lite / 1=full / 2=heavy
+        "smooth_landmarks": True,
+        "enable_segmentation": False,   # 开着会明显变慢，本项目不用
+        "min_detection_confidence": 0.5,
+        "min_tracking_confidence": 0.5,
+    },
+    "draw": {
+        "visibility_threshold": 0.5,    # 低于这个可见度的关键点不画、不用
+        "line_thickness": 3,
+        "circle_radius": 4,
+        "hud": True,                    # 画面角上是否显示帧号与耗时
+    },
+    "runtime": {
+        "output_max_side": 1280,        # 输出视频长边上限
+        "progress_every": 30,           # 每多少帧打一行进度
+    },
+}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    """递归合并，override 覆盖 base；不改动入参。
+
+    为什么不用 dict.update() 了事？
+        update 是浅合并：配置里只写了 pose.model_complexity 时，
+        整个 pose 段会被替换成只有一项的字典，其余默认值全丢。
+        递归合并才能做到「只覆盖写了的那个键」。
+    """
+    out = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)   # 两边都是字典 → 继续往下合
+        else:
+            out[key] = value                          # 否则直接覆盖
+    return out
+
+
+def load_json(path: str) -> dict:
+    """读一个 JSON 文件。统一用 utf-8，配置文件里有中文标签。"""
+    with open(path, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def load_pose_config(path: str | None = None) -> dict:
+    """读取姿态配置；缺省读 configs/pose.json，缺失字段用内置默认值补齐。"""
+    path = path or os.path.join(CONFIG_DIR, "pose.json")
+    if not os.path.isfile(path):
+        # 文件都不存在时，返回默认值的**深拷贝**。
+        # 注意 json 序列化再反序列化这一手：它是最省事的深拷贝，
+        # 避免调用方改了返回的字典、把模块级默认值也改掉。
+        return json.loads(json.dumps(DEFAULT_POSE_CONFIG))
+    return _deep_merge(DEFAULT_POSE_CONFIG, load_json(path))
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  配置文件长什么样（三个动作只有五处不同）
+#
+#  configs/squat.json 的骨架：
+#      exercise            动作标识，与文件名一致
+#      display_name        界面上显示的中文名
+#      primary_angle       主测角：深蹲=knee，俯卧撑/引体=elbow
+#      visibility_threshold 关键点可见度下限
+#      counter             阈值、口径、停留约束、自适应参数
+#      smoothing           平滑窗口
+#      quality             指标声明、权重、等级门槛
+#
+#  ★ 一个必须知道的陷阱：
+#      quality.metrics 与 quality.weights 两段是**整体替换**，
+#      不与默认表求并集。
+#      原因是求并集会让深蹲的指标（比如 trunk）渗进别的动作，
+#      而那个动作的配置里根本没打算要这一项。
+#      所以给新动作写配置时，metrics 段要把需要的项写全。
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+pipeline.py    291 行
+==============================================================================
+
+# ══════════════════════════════════════════════════════════════════════════
+#  管线 —— pipeline.py
+#
+#  一句话：把「读一帧 → 估姿态 → 画骨架」包成一个 step()，谁来调都一样。
+#
+#  这个文件在两处被用到，而且必须是**同一个** step()：
+#      离线分析（analysis.landmarks_from_video）
+#      实时窗口（src/realtime.py）
+#      成片渲染（tools/render_analysis_video.py）
+#
+#  为什么强调「同一个」？
+#      演示时看到的画面，和评估时算出的数字，如果来自两段不同的代码，
+#      迟早会出现「视频里数了 8 次，报告里写 6 次」这种对不上的事故。
+#      共用 step() 从结构上排除了这种可能。
+#
+#  读的顺序：
+#      ① FrameResult   单帧结果的形状
+#      ② step()        核心，只有十行
+#      ③ run_to_video() 批量写视频与 CSV（离线实验用）
+# ══════════════════════════════════════════════════════════════════════════
+
+"""处理管线：视频源 → 姿态估计 → 骨架叠加。
+
+上层只需构造 Pipeline 并逐帧调用 step()，即可在 GUI 里实时刷新；
+离线批处理用 run_to_video()。两条通道共用同一套 step()，
+保证线上与线下行为一致，不出现「演示正常、评估乱套」的分叉。
+"""
+
+from __future__ import annotations
+
+import os
+import time
+
+import cv2
+import numpy as np
+
+import landmarks_io
+import skeleton
+from pose_estimator import PoseEstimator
+from video_source import VideoSource
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ① 单帧结果的形状
+# ══════════════════════════════════════════════════════════════════════════
+
+
+class FrameResult:
+    """单帧处理结果。
+
+    __slots__ 是为了省内存：一帧要造一个对象，长视频会造上万个，
+    没有 __slots__ 的对象每个都带一个 __dict__，白占几十字节。
+
+    frame      画好骨架的画面（BGR）
+    landmarks  (33,4) 关键点，未检出为 None
+    infer_ms   这一帧的推理耗时（毫秒），用于性能统计
+    """
+
+    __slots__ = ("frame", "landmarks", "infer_ms")
+
+    def __init__(self, frame: np.ndarray, landmarks: np.ndarray | None, infer_ms: float) -> None:
+        self.frame = frame
+        self.landmarks = landmarks
+        self.infer_ms = infer_ms
+
+    @property
+    def detected(self) -> bool:
+        """这一帧有没有检出人体。等价于 landmarks is not None。"""
+        return self.landmarks is not None
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  ② 核心：单帧处理
+# ══════════════════════════════════════════════════════════════════════════
+
+
+class PosePipeline:
+    """姿态处理管线。无状态，可重复用于多个视频源。
+
+    「无状态」很重要：它自己不记帧号、不记上一个动作做到哪。
+    所有跟时间有关的状态（计数、状态机）都在别的模块里。
+    这样同一个 pipeline 可以先跑一段视频、再跑另一段，互不影响。
+    """
+
+    def __init__(self, estimator: PoseEstimator, draw_config: dict | None = None) -> None:
+        self.estimator = estimator
+        cfg = draw_config or {}
+        self.visibility_threshold = float(cfg.get("visibility_threshold", 0.5))
+        self.line_thickness = int(cfg.get("line_thickness", 3))
+        self.circle_radius = int(cfg.get("circle_radius", 4))
+        self.hud = bool(cfg.get("hud", True))
+
+    # ---------- 单帧 ----------
+
+    def step(self, frame_bgr: np.ndarray) -> FrameResult:
+        """处理单帧，返回带叠加标注的帧与关键点。
+
+        三步，顺序不能换：
+            ① 计时开始 → 推理 → 计时结束（只统计推理，不含画图）
+            ② 复制一份画面再画骨架（不污染调用方传进来的原帧）
+            ③ 返回结果
+
+        为什么要复制画面？
+            cv2 的绘制是原地改数组。直接画会把调用方手里的原帧改掉，
+            之后想用原帧做别的事（比如另存证据帧）就晚了。
+        代价是每帧一次内存拷贝，640×480 下约 0.9 MB，实测可忽略。
+        """
+        t0 = time.perf_counter()
+        landmarks = self.estimator.process(frame_bgr)     # ① 推理
+        infer_ms = (time.perf_counter() - t0) * 1000.0
+
+        canvas = frame_bgr.copy()                         # ② 复制再画
+        canvas = skeleton.draw_pose(
+            canvas,
+            landmarks,
+            visibility_threshold=self.visibility_threshold,
+            line_thickness=self.line_thickness,
+            circle_radius=self.circle_radius,
+        )
+        return FrameResult(canvas, landmarks, infer_ms)
+
+    def annotate_hud(
+        self,
+        frame: np.ndarray,
+        frame_index: int,
+        total: int,
+        infer_ms: float,
+        detected: bool,
+    ) -> np.ndarray:
+        """在画面左上角叠三行信息：帧号、推理耗时、姿态状态。
+
+        ★ 这里只能写 ASCII。
+          OpenCV 的 putText 用的是 Hershey 矢量字体，没有中文字形，
+          写中文会变成一排方块。全项目的画面文字都遵守这条。
+        """
+        lines = [
+            f"frame {frame_index}" + (f"/{total}" if total > 0 else ""),
+            f"infer {infer_ms:.1f} ms",
+            f"pose {'OK' if detected else 'LOST'}",
+        ]
+        return skeleton.draw_hud(frame, lines)
+
+    # ---------- 批量 ----------
+
+    @staticmethod
+    def _resize_keep_ratio(frame: np.ndarray, max_side: int | None) -> np.ndarray:
+        """按长边等比缩小，不裁切、不改宽高比。
+
+        为什么必须等比？
+            宽高比一改，像素坐标里算出的角度就全错了——
+            横竖方向被拉伸的比例不同，角度会被系统性地压扁或拉长。
+            所以这里只缩放、不拉伸。
+        """
+        if not max_side:
+            return frame
+        height, width = frame.shape[:2]
+        longest = max(height, width)
+        if longest <= max_side:
+            return frame                            # 本来就够小，不动
+        scale = max_side / float(longest)
+        return cv2.resize(
+            frame,
+            (int(round(width * scale)), int(round(height * scale))),
+            interpolation=cv2.INTER_AREA,           # 缩小用 INTER_AREA，细节保留最好
+        )
+
+    def run_to_video(
+        self,
+        source: VideoSource,
+        out_video: str,
+        out_csv: str | None = None,
+        max_frames: int | None = None,
+        output_max_side: int | None = None,
+        progress_every: int = 30,
+        verbose: bool = True,
+    ) -> dict:
+        """跑完一个视频源，写出叠加视频与关键点 CSV，返回统计字典。
+
+        注意：输出视频的帧率取源帧率，逐帧一一对应，不做抽帧也不做补帧，
+        保证视频、CSV 与源帧号三方对齐。
+
+        ★ 「三方对齐」是这一段的全部意义：
+            输出视频第 100 帧  =  源视频第 100 帧  =  CSV 里 frame=100 那一行
+          任何一处错位，后面「拿帧号去查角度」的调试手段就全废了。
+
+        返回的字典里除了路径，还有检出率与推理耗时的分位数（p50 / p95 / max），
+        这些数直接进报告的「性能」一节。
+        """
+        if not source.is_open:
+            source.open()
+
+        writer_cap: cv2.VideoWriter | None = None
+        csv_fh = None
+        csv_writer = None
+        if out_csv:
+            csv_fh, csv_writer = landmarks_io.open_writer(out_csv)
+
+        source_fps = source.fps
+        total = source.frame_count
+        infer_times: list[float] = []
+        frames_read = 0
+        frames_detected = 0
+        start = time.perf_counter()
+
+        try:
+            while True:
+                ok, frame = source.read()
+                if not ok or frame is None:
+                    break
+
+                result = self.step(frame)
+                frame_idx = frames_read  # 0 起，与源帧号、CSV 三方对齐
+                frames_read += 1
+                frames_detected += int(result.detected)
+                infer_times.append(result.infer_ms)
+
+                annotated = self._resize_keep_ratio(result.frame, output_max_side)
+                if self.hud:
+                    annotated = self.annotate_hud(
+                        annotated, frame_idx, total, result.infer_ms, result.detected
+                    )
+
+                # 视频写入器按第一帧的尺寸创建，之后每帧尺寸必须一致
+                if writer_cap is None:
+                    height, width = annotated.shape[:2]
+                    os.makedirs(os.path.dirname(os.path.abspath(out_video)), exist_ok=True)
+                    fourcc = cv2.VideoWriter_fourcc(*"mp4v")   # mp4v：不依赖外部编码器
+                    writer_cap = cv2.VideoWriter(out_video, fourcc, source_fps, (width, height))
+                    if not writer_cap.isOpened():
+                        raise RuntimeError(f"无法创建输出视频：{out_video}")
+                writer_cap.write(annotated)
+
+                if csv_writer is not None:
+                    landmarks_io.write_row(
+                        csv_writer, frame_idx, frame_idx / source_fps, result.landmarks
+                    )
+
+                if verbose and progress_every and frames_read % progress_every == 0:
+                    elapsed = time.perf_counter() - start
+                    print(
+                        f"  [{frames_read:5d}/{total if total else '?'}] "
+                        f"{frames_read / elapsed:5.1f} fps  "
+                        f"infer {result.infer_ms:5.1f} ms  "
+                        f"detect {frames_detected / frames_read * 100:5.1f}%",
+                        flush=True,
+                    )
+
+                if max_frames and frames_read >= max_frames:
+                    break
+        finally:
+            # 写入器不释放，输出的 mp4 会没有索引、打不开
+            if writer_cap is not None:
+                writer_cap.release()
+            if csv_fh is not None:
+                csv_fh.close()
+
+        elapsed = time.perf_counter() - start
+        arr = np.asarray(infer_times, dtype=np.float64) if infer_times else np.zeros(1)
+        return {
+            "source": source.name,
+            "frames": frames_read,
+            "detected": frames_detected,
+            "detect_rate": frames_detected / frames_read if frames_read else 0.0,
+            "elapsed_s": elapsed,
+            "throughput_fps": frames_read / elapsed if elapsed > 0 else 0.0,
+            "infer_mean_ms": float(arr.mean()),
+            "infer_p50_ms": float(np.percentile(arr, 50)),
+            "infer_p95_ms": float(np.percentile(arr, 95)),
+            "infer_max_ms": float(arr.max()),
+            "out_video": out_video,
+            "out_csv": out_csv,
+        }
+
+
+# ══════════════════════════════════════════════════════════════════════════
+#  这个文件的「为什么」速答
+#
+#  Q：为什么要单独搞一个「管线」层，不在 analysis.py 里直接读帧推理？
+#  A：因为三条路（离线、实时、成片渲染）都要「读帧 + 推理 + 画骨架」，
+#     这三件事必须一模一样。抽出来放这儿，三处共用。
+#     analysis.py 只管「算」，pipeline.py 只管「取和画」，职责不混。
+#
+#  Q：为什么输出视频固定 mp4v 编码？
+#  A：mp4v 是 OpenCV 自带的编码器，不需要额外装 FFmpeg 的 H.264 库。
+#     代价是文件偏大（12 秒约 16 MB）。课程项目优先「拿来就能跑」，
+#     换成 H.264 要用户自己配编码器，容易在答辩机器上翻车。
+#
+#  Q：为什么统计的是 p95 而不是平均值？
+#  A：平均值会被个别慢帧盖住。用户感受到的「卡」，取决于最慢的那几帧，
+#     p95 更接近体感。实测 full 档 p95 约 26.5 ms，均值 23~25 ms。
+# ══════════════════════════════════════════════════════════════════════════
+
+==============================================================================
+skeleton.py    197 行
+==============================================================================
+
+# ──────────────────────────────────────────────────────────────────────
+#  支撑件 · skeleton.py —— 画骨架与画面文字
+#
+#  它不参与任何计算，只负责「把已经算出来的东西画到画面上」。
+#  放进讲解目录，是因为答辩演示时画面上那些骨架和数字都出自这里。
+#
+#  一个必须知道的约定：
+#    ★ OpenCV 的 putText 用 Hershey 矢量字体，**没有中文字形**。
+#      写中文会变成一排方块。所以画面 HUD 与图内文字一律只用 ASCII。
+#      报告里那些带中文的图表是用 matplotlib 画的，而 matplotlib 的默认字体
+#      同样没有中文——两处都要注意，这是踩过的坑。
+#
+#  另一个设计点：
+#    不直接用 mediapipe 的 drawing_utils，而是自己写连接表。
+#    理由是这套连接要能按动作裁剪：深蹲只看下肢与躯干，
+#    引体重点在上肢，现成的全量绘制给不了这种取舍。
+# ──────────────────────────────────────────────────────────────────────
+"""33 点骨架拓扑与绘制。
+
+不依赖 mediapipe.solutions.drawing_utils，自行定义连接表与绘制逻辑。
+理由：
+  1. 连接表需按动作裁剪——深蹲只看下肢与躯干，引体向上重点在上肢，
+     现成的全量绘制无法按需取舍；
+  2. 后续要在骨架上叠加角度标注、阶段提示与不合格部位高亮，
+     自研绘制才有插入点。
+
+关键点索引采用 BlazePose 33 点标准（与 mediapipe 一致）：
+    0        鼻子
+    1~6      双眼（内/中/外）
+    7~8      双耳
+    9~10     嘴角
+    11~12    肩（左/右）
+    13~14    肘
+    15~16    腕
+    17~22    手（小指、食指、拇指）
+    23~24    髋
+    25~26    膝
+    27~28    踝
+    29~32    脚跟、脚尖
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+NUM_LANDMARKS = 33
+
+LANDMARK_NAMES: list[str] = [
+    "nose",
+    "left_eye_inner", "left_eye", "left_eye_outer",
+    "right_eye_inner", "right_eye", "right_eye_outer",
+    "left_ear", "right_ear",
+    "mouth_left", "mouth_right",
+    "left_shoulder", "right_shoulder",
+    "left_elbow", "right_elbow",
+    "left_wrist", "right_wrist",
+    "left_pinky", "right_pinky",
+    "left_index", "right_index",
+    "left_thumb", "right_thumb",
+    "left_hip", "right_hip",
+    "left_knee", "right_knee",
+    "left_ankle", "right_ankle",
+    "left_heel", "right_heel",
+    "left_foot_index", "right_foot_index",
+]
+
+# 索引别名，供特征提取引用，避免代码里散落魔数
+NOSE = 0
+LEFT_SHOULDER, RIGHT_SHOULDER = 11, 12
+LEFT_ELBOW, RIGHT_ELBOW = 13, 14
+LEFT_WRIST, RIGHT_WRIST = 15, 16
+LEFT_HIP, RIGHT_HIP = 23, 24
+LEFT_KNEE, RIGHT_KNEE = 25, 26
+LEFT_ANKLE, RIGHT_ANKLE = 27, 28
+LEFT_HEEL, RIGHT_HEEL = 29, 30
+LEFT_FOOT_INDEX, RIGHT_FOOT_INDEX = 31, 32
+
+# 骨架连接表：(起点索引, 终点索引, 归属)
+# 归属用于配色：center 躯干中线 / left 左侧 / right 右侧 / face 面部
+POSE_CONNECTIONS: list[tuple[int, int, str]] = [
+    # 躯干
+    (11, 12, "center"),
+    (11, 23, "center"),
+    (12, 24, "center"),
+    (23, 24, "center"),
+    # 左臂
+    (11, 13, "left"), (13, 15, "left"),
+    (15, 17, "left"), (15, 19, "left"), (15, 21, "left"), (17, 19, "left"),
+    # 右臂
+    (12, 14, "right"), (14, 16, "right"),
+    (16, 18, "right"), (16, 20, "right"), (16, 22, "right"), (18, 20, "right"),
+    # 左腿
+    (23, 25, "left"), (25, 27, "left"),
+    (27, 29, "left"), (27, 31, "left"), (29, 31, "left"),
+    # 右腿
+    (24, 26, "right"), (26, 28, "right"),
+    (28, 30, "right"), (28, 32, "right"), (30, 32, "right"),
+    # 面部
+    (0, 1, "face"), (1, 2, "face"), (2, 3, "face"), (3, 7, "face"),
+    (0, 4, "face"), (4, 5, "face"), (5, 6, "face"), (6, 8, "face"),
+    (9, 10, "face"),
+]
+
+CONNECTION_COLORS: dict[str, tuple[int, int, int]] = {
+    "center": (235, 235, 235),   # 近白
+    "left": (255, 200, 0),       # 青蓝（BGR）
+    "right": (0, 140, 255),      # 橙（BGR）
+    "face": (170, 170, 170),
+}
+
+LANDMARK_COLORS: dict[str, tuple[int, int, int]] = {
+    "center": (255, 255, 255),
+    "left": (255, 235, 130),
+    "right": (140, 200, 255),
+    "face": (190, 190, 190),
+}
+
+_SUBSET_BY_INDEX: dict[int, str] = {i: "center" for i in range(NUM_LANDMARKS)}
+for _a, _b, _group in POSE_CONNECTIONS:
+    _SUBSET_BY_INDEX[_a] = _group
+    _SUBSET_BY_INDEX[_b] = _group
+
+# 动作相关的关键点子集：深蹲只关心躯干与下肢
+LOWER_BODY_INDICES: tuple[int, ...] = (
+    LEFT_SHOULDER, RIGHT_SHOULDER, LEFT_HIP, RIGHT_HIP,
+    LEFT_KNEE, RIGHT_KNEE, LEFT_ANKLE, RIGHT_ANKLE,
+    LEFT_HEEL, RIGHT_HEEL, LEFT_FOOT_INDEX, RIGHT_FOOT_INDEX,
+)
+
+
+# 关键点 → 像素坐标。
+# 与 features.to_pixel_coords 是同一个换算，但它只做单帧、只为画图服务。
+# 两处都存在的代价是「同一件事写了两遍」，但绘图不该去 import 特征模块，
+# 那是反向依赖。
+def landmarks_to_pixels(landmarks: np.ndarray, width: int, height: int) -> np.ndarray:
+    """归一化坐标 → 像素坐标，返回 (33, 2) float32。"""
+    pts = np.empty((landmarks.shape[0], 2), dtype=np.float32)
+    pts[:, 0] = landmarks[:, 0] * width
+    pts[:, 1] = landmarks[:, 1] * height
+    return pts
+
+
+# 画骨架：按连接表把关键点连成线段，再画点。
+# 可见度低于阈值的点不画——画出来会误导人以为那里有检测结果。
+def draw_pose(
+    frame: np.ndarray,
+    landmarks: np.ndarray | None,
+    visibility_threshold: float = 0.5,
+    line_thickness: int = 3,
+    circle_radius: int = 4,
+    inplace: bool = True,
+) -> np.ndarray:
+    """在帧上叠加骨架。landmarks 为 (33,4) 数组或 None。
+
+    可见度低于阈值的关键点不绘制——遮挡部位不画，避免给出错误视觉暗示。
+    """
+    canvas = frame if inplace else frame.copy()
+    if landmarks is None:
+        return canvas
+
+    height, width = canvas.shape[:2]
+    pts = landmarks_to_pixels(landmarks, width, height)
+    visibility = landmarks[:, 3]
+
+    for start, end, group in POSE_CONNECTIONS:
+        if visibility[start] < visibility_threshold or visibility[end] < visibility_threshold:
+            continue
+        p1 = (int(round(pts[start, 0])), int(round(pts[start, 1])))
+        p2 = (int(round(pts[end, 0])), int(round(pts[end, 1])))
+        cv2.line(canvas, p1, p2, CONNECTION_COLORS[group], line_thickness, cv2.LINE_AA)
+
+    for idx in range(landmarks.shape[0]):
+        if visibility[idx] < visibility_threshold:
+            continue
+        center = (int(round(pts[idx, 0])), int(round(pts[idx, 1])))
+        color = LANDMARK_COLORS[_SUBSET_BY_INDEX[idx]]
+        cv2.circle(canvas, center, circle_radius, color, -1, cv2.LINE_AA)
+
+    return canvas
+
+
+# 在左上角画几行等宽 ASCII 文字（帧号、耗时、计数）。
+# 参数是字符串列表，调用方决定写什么，这里只管排版。
+def draw_hud(
+    frame: np.ndarray,
+    lines: list[str],
+    origin: tuple[int, int] = (12, 28),
+    line_height: int = 24,
+) -> np.ndarray:
+    """左上角状态栏。仅使用英文与数字——OpenCV 内置字体不含中文字形。"""
+    x, y = origin
+    for i, text in enumerate(lines):
+        pos = (x, y + i * line_height)
+        cv2.putText(frame, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4, cv2.LINE_AA)
+        cv2.putText(frame, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+    return frame
+
+==============================================================================
+video_source.py    211 行
+==============================================================================
+
+# ──────────────────────────────────────────────────────────────────────
+#  支撑件 · video_source.py —— 视频输入的统一入口
+#
+#  它把「摄像头」和「视频文件」抽象成同一个 VideoSource 接口，
+#  于是上层算法完全不关心数据是实时的还是离线的——
+#  这是同一个 analyze 逻辑既能跑离线素材、又能接摄像头的前提。
+#
+#  本机踩过的坑（很有用，答辩被问「为什么这么写」时能答上）：
+#    · 摄像头 index 0，必须用默认后端或 cv2.CAP_MSMF，
+#      用 CAP_DSHOW 直接打不开；
+#    · Windows 下 cv2.VideoCapture 读不了中文路径，
+#      所以项目里所有素材文件名都用 ASCII。
+# ──────────────────────────────────────────────────────────────────────
+"""视频源抽象层。
+
+统一的 VideoSource 接口使「摄像头实时输入」与「视频文件离线输入」
+对上层算法完全等价——这是同时支持实时运行与离线评估的前提。
+
+本机实测注意（2026-10-09）：
+  * 摄像头后端必须用默认值或 cv2.CAP_MSMF；cv2.CAP_DSHOW 在本机打不开
+    （报 "can't be used to capture by index"）。
+  * Windows 下 cv2.VideoCapture 对含非 ASCII 字符的路径可能直接失败，
+    素材文件名统一使用英文。
+"""
+
+from __future__ import annotations
+
+import os
+from abc import ABC, abstractmethod
+
+import cv2
+import numpy as np
+
+
+# 抽象基类：只规定「要有哪几个方法」，不管怎么实现。
+# 上层拿到的是一个 VideoSource，可以 read()、可以取 fps，
+# 至于是从硬盘读还是从摄像头读，它不知道也不该知道。
+class VideoSource(ABC):
+    """视频源基类。子类需实现 open()。"""
+
+    def __init__(self) -> None:
+        self._cap: cv2.VideoCapture | None = None
+
+    # ---------- 生命周期 ----------
+
+    @abstractmethod
+    def open(self) -> bool:
+        """打开源。失败抛异常，不静默返回 False。"""
+
+    def release(self) -> None:
+        if self._cap is not None:
+            self._cap.release()
+            self._cap = None
+
+    def __enter__(self) -> "VideoSource":
+        self.open()
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.release()
+
+    # ---------- 读取 ----------
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        """读一帧。返回 (是否成功, BGR 帧或 None)。"""
+        if self._cap is None:
+            raise RuntimeError("视频源尚未打开，先调用 open()")
+        ok, frame = self._cap.read()
+        if not ok or frame is None:
+            return False, None
+        return True, frame
+
+    # ---------- 属性 ----------
+
+    @property
+    def width(self) -> int:
+        return int(self._cap.get(cv2.CAP_PROP_FRAME_WIDTH)) if self._cap else 0
+
+    @property
+    def height(self) -> int:
+        return int(self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) if self._cap else 0
+
+    @property
+    def fps(self) -> float:
+        if not self._cap:
+            return 0.0
+        value = float(self._cap.get(cv2.CAP_PROP_FPS))
+        return value if value and value > 0 else 25.0
+
+    @property
+    def frame_count(self) -> int:
+        """视频文件返回总帧数；摄像头返回 0。"""
+        return int(self._cap.get(cv2.CAP_PROP_FRAME_COUNT)) if self._cap else 0
+
+    @property
+    def is_live(self) -> bool:
+        return False
+
+    @property
+    def is_open(self) -> bool:
+        return self._cap is not None
+
+    @property
+    def name(self) -> str:
+        return "unknown"
+
+
+# 视频文件实现。离线分析全部走这个类。
+# 除了 read()，它还提供 frame_count —— 进度条要用，
+# 但摄像头没有总帧数，所以这个属性只在文件源上有意义。
+class FileVideoSource(VideoSource):
+    """本地视频文件。loop=True 时读完自动回到首帧（便于长时间调试）。"""
+
+    def __init__(self, path: str, loop: bool = False) -> None:
+        super().__init__()
+        self.path = os.fspath(path)
+        self.loop = loop
+
+    def open(self) -> bool:
+        if not os.path.isfile(self.path):
+            raise FileNotFoundError(f"视频文件不存在：{self.path}")
+        non_ascii = [ch for ch in os.path.basename(self.path) if ord(ch) > 127]
+        if non_ascii:
+            raise ValueError(
+                f"文件名含非 ASCII 字符（{''.join(non_ascii[:5])}...）：{self.path}\n"
+                "Windows 下 OpenCV 读取中文路径会失败，请改用英文文件名。"
+            )
+        self._cap = cv2.VideoCapture(self.path)
+        if not self._cap.isOpened():
+            self._cap = None
+            raise RuntimeError(f"OpenCV 无法打开视频：{self.path}")
+        return True
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        ok, frame = super().read()
+        if not ok and self.loop:
+            self._cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+            ok, frame = super().read()
+        return ok, frame
+
+    @property
+    def name(self) -> str:
+        return os.path.basename(self.path)
+
+
+# 摄像头实现。实时窗口走这个类。
+# 注意：摄像头没有「总帧数」，frame_count 返回 0 或估计值，
+# 所以实时场景不要依赖进度百分比，只能用「已处理多少帧」。
+class CameraVideoSource(VideoSource):
+    """本地摄像头。
+
+    backend 默认 None → 使用 cv2.CAP_ANY（本机实测可用）。
+    可显式传 cv2.CAP_MSMF；不要用 cv2.CAP_DSHOW。
+    """
+
+    def __init__(
+        self,
+        index: int = 0,
+        backend: int | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        fps: int | None = None,
+        warmup_frames: int = 5,
+    ) -> None:
+        super().__init__()
+        self.index = index
+        self.backend = backend
+        self.width_req = width
+        self.height_req = height
+        self.fps_req = fps
+        self.warmup_frames = warmup_frames
+
+    def open(self) -> bool:
+        self._cap = (
+            cv2.VideoCapture(self.index)
+            if self.backend is None
+            else cv2.VideoCapture(self.index, self.backend)
+        )
+        if not self._cap.isOpened():
+            self._cap = None
+            raise RuntimeError(
+                f"无法打开摄像头 index={self.index}（backend={self.backend}）。\n"
+                "本机实测：默认后端与 CAP_MSMF 可用，CAP_DSHOW 不可用。"
+            )
+        if self.width_req:
+            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width_req)
+        if self.height_req:
+            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height_req)
+        if self.fps_req:
+            self._cap.set(cv2.CAP_PROP_FPS, self.fps_req)
+        # 摄像头刚打开时前几帧常为黑帧或读取失败，先丢弃
+        for _ in range(self.warmup_frames):
+            self._cap.read()
+        return True
+
+    @property
+    def is_live(self) -> bool:
+        return True
+
+    @property
+    def name(self) -> str:
+        return f"camera:{self.index}"
+
+
+# 工厂函数：给一个路径就开文件，给一个整数就开摄像头。
+# 上层不用写 if isinstance 判断。
+def open_video_source(target: str | int, **kwargs) -> VideoSource:
+    """便捷工厂：整数或纯数字串按摄像头处理，其余按视频文件处理。"""
+    if isinstance(target, int) or (isinstance(target, str) and target.isdigit()):
+        return CameraVideoSource(int(target), **kwargs)
+    return FileVideoSource(str(target), **kwargs)
+
+==============================================================================
+landmarks_io.py    93 行
+==============================================================================
+
+# ──────────────────────────────────────────────────────────────────────
+#  支撑件 · landmarks_io.py —— 关键点序列的 CSV 落盘与回读
+#
+#  为什么需要它？
+#    姿态估计是整条链路里最慢的一步（约占九成时间）。
+#    调参时同一段视频要反复跑十几次，每次重新推理一遍太浪费。
+#    所以第一次跑完就把关键点存成 CSV，之后调参直接读 CSV，
+#    几秒钟就能出结果——批量回归能跑得动，全靠这一层。
+#
+#  格式：每帧一行，frame, time_s, 然后 33 个点的 x/y/z/vis，
+#        共 2 + 33×4 = 134 列。
+#  frame 一律 0 起，与源帧号、与输出视频的帧号三方对齐。
+# ──────────────────────────────────────────────────────────────────────
+"""关键点序列的 CSV 落盘与回读。
+
+落盘格式：每帧一行，列为
+    frame, time_s, <landmark>_x, <landmark>_y, <landmark>_z, <landmark>_vis, ...
+共 2 + 33*4 = 134 列。
+
+未检出的帧同样写一行，四元组留空字符串。理由：时序算法（状态机、
+滤波）依赖帧的连续性，缺帧与空帧必须能区分——缺行代表丢帧，空列代表
+该帧未检出人体。
+"""
+
+from __future__ import annotations
+
+import csv
+import os
+
+import numpy as np
+
+from skeleton import LANDMARK_NAMES, NUM_LANDMARKS
+
+LANDMARK_COLUMNS: list[str] = [
+    f"{name}_{suffix}"
+    for name in LANDMARK_NAMES
+    for suffix in ("x", "y", "z", "vis")
+]
+HEADER: list[str] = ["frame", "time_s"] + LANDMARK_COLUMNS
+
+
+def open_writer(path: str):
+    """打开 CSV 用于写入，返回 (file_handle, csv_writer)。用完需 close。"""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    fh = open(path, "w", encoding="utf-8", newline="")
+    writer = csv.writer(fh)
+    writer.writerow(HEADER)
+    return fh, writer
+
+
+# 写一行。landmarks 为 None（未检出人体）时整行填 NaN，
+# 不填 0——0 会被下游当成「坐标在图像原点」，是最坏的一类假数据。
+def write_row(writer, frame_index: int, time_s: float, landmarks: np.ndarray | None) -> None:
+    if landmarks is None:
+        writer.writerow([frame_index, f"{time_s:.4f}"] + [""] * (NUM_LANDMARKS * 4))
+        return
+    flat = landmarks.reshape(-1)
+    row = [frame_index, f"{time_s:.4f}"] + [f"{value:.6f}" for value in flat]
+    writer.writerow(row)
+
+
+# 读回 CSV，还原成与推理输出同形状的数组，
+# 这样下游代码不用区分「数据是刚推理的」还是「从 CSV 读的」。
+def read_landmarks_csv(path: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """读回关键点序列。
+
+    返回 (frames, times, landmarks)：
+        frames    (N,)   帧号
+        times     (N,)   时间戳（秒）
+        landmarks (N,33,4) 数组，未检出的帧该行全为 NaN
+    """
+    frames: list[int] = []
+    times: list[float] = []
+    data: list[list[float]] = []
+    with open(path, "r", encoding="utf-8", newline="") as fh:
+        reader = csv.reader(fh)
+        next(reader, None)
+        for row in reader:
+            if not row:
+                continue
+            frames.append(int(float(row[0])))
+            times.append(float(row[1]))
+            values: list[float] = []
+            for cell in row[2:]:
+                values.append(float(cell) if cell != "" else np.nan)
+            if len(values) < NUM_LANDMARKS * 4:
+                values.extend([np.nan] * (NUM_LANDMARKS * 4 - len(values)))
+            data.append(values)
+    return (
+        np.asarray(frames, dtype=np.int64),
+        np.asarray(times, dtype=np.float64),
+        np.asarray(data, dtype=np.float32).reshape(-1, NUM_LANDMARKS, 4),
+    )
+
+------------------------------------------------------------------------------
+共 12 个文件，3481 行。

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>动作判定图册</title>
+<style>
+  body { margin: 0; padding: 28px 32px 60px; background: #fff; color: #1c2b3a;
+         font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .sub { color: #5b6b7c; font-size: 13px; margin-bottom: 26px; }
+  figure { margin: 0 0 34px; }
+  figcaption { font-size: 13px; color: #14395e; font-weight: 600; margin-bottom: 8px;
+                border-left: 4px solid #2f6feb; padding-left: 9px; }
+  img { width: 100%; max-width: 1080px; border: 1px solid #dde3e9; border-radius: 4px;
+         display: block; }
+  @media print { body { padding: 0; } figure { page-break-inside: avoid; } }
+</style></head><body>
+<h1>三动作判定逻辑 · 图册</h1>
+<div class="sub">深蹲 / 俯卧撑 / 引体向上　·　全部数字取自 configs/*.json 与实测素材</div>
+<figure><figcaption>图 1　三个动作的计数判据一览</figcaption><img src="fig1_overview.png" alt="图 1　三个动作的计数判据一览"></figure><figure><figcaption>图 2　深蹲：膝角曲线、双阈值与逐次分段</figcaption><img src="fig2_squat.png" alt="图 2　深蹲：膝角曲线、双阈值与逐次分段"></figure><figure><figcaption>图 3　俯卧撑：肘角曲线、双阈值与逐次分段</figcaption><img src="fig3_pushup.png" alt="图 3　俯卧撑：肘角曲线、双阈值与逐次分段"></figure><figure><figcaption>图 4　引体向上：肘角曲线与自适应阈值</figcaption><img src="fig4_pullup.png" alt="图 4　引体向上：肘角曲线与自适应阈值"></figure><figure><figcaption>图 5　双阈值状态机与两道停留闸门</figcaption><img src="fig5_statemachine.png" alt="图 5　双阈值状态机与两道停留闸门"></figure><figure><figcaption>图 6　指标打分曲线与锚点</figcaption><img src="fig6_scoring.png" alt="图 6　指标打分曲线与锚点"></figure><figure><figcaption>图 7　三个动作的计数精度对照</figcaption><img src="fig7_accuracy.png" alt="图 7　三个动作的计数精度对照"></figure>
+</body></html>
